@@ -103,6 +103,14 @@ code {
   letter-spacing: 0.2px;
 }
 
+.brand-logo {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  mix-blend-mode: screen;
+  flex-shrink: 0;
+}
+
 .mark {
   width: 30px;
   height: 30px;
@@ -298,7 +306,8 @@ code {
 
 .side .brandmark {
   color: #fff;
-  margin: 0 8px 20px;
+  margin: 0 4px 20px;
+  font-size: 15px;
 }
 
 .nav-btn {

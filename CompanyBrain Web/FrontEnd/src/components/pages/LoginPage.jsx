@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import logo from '../../assets/Logo.png'
 
 export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
   const [email, setEmail] = useState('sam@northwind.example')
@@ -13,7 +14,7 @@ export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
     <section className="login" aria-label="Sign in">
       <div className="login-brand">
         <div className="brandmark">
-          <span className="mark">CB</span>
+          <img src={logo} alt="Company Brain logo" className="brand-logo" />
           <span>Company Brain</span>
         </div>
 

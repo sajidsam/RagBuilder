@@ -1,3 +1,5 @@
+import logo from '../../assets/Logo.png'
+
 const NAV_ITEMS = [
   { id: 'ask', label: 'Ask' },
   { id: 'docs', label: 'Documents' },
@@ -9,7 +11,7 @@ export default function Sidebar({ activeView, onNavigate, onReset }) {
   return (
     <aside className="side">
       <div className="brandmark">
-        <span className="mark small">CB</span>
+        <img src={logo} alt="Company Brain logo" className="brand-logo" />
         <span>Company Brain</span>
       </div>
 
