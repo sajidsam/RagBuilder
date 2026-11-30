@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./CompanyBrain%20Web/FrontEnd/public/favicon.png" alt="Company Brain Logo" width="84" height="84" />
+  <img src="./companybrain-web/frontend/public/favicon.png" alt="Company Brain Logo" width="84" height="84" />
   <h1>Company Brain</h1>
   <p>
     <strong>Ask your company. Get answers with page-level sources.</strong>
@@ -19,9 +19,9 @@
 
 ## Overview
 
-**Company Brain** is a workspace interface for querying internal company documents (Drive files, manual uploads, and fixtures) with grounded, page-level citations and retrieval observability.
+**Company Brain** is a workspace interface and RAG system for querying internal company documents (Drive files, manual uploads, and fixtures) with grounded, page-level citations and retrieval observability.
 
-> **Note:** The current web application in `CompanyBrain Web/FrontEnd` runs as an interactive frontend demo backed by static data (`src/data/demoData.js`). `CompanyBrain Web/BackEnd` is reserved for the upcoming backend and RAG pipeline.
+> **Note:** The current web application in `companybrain-web/frontend` runs as an interactive frontend demo backed by static data (`src/data/demoData.js`). `companybrain-web/backend` and `companybrain-automation` hold the upcoming API and LangChain RAG/evaluation services.
 
 ---
 
@@ -38,26 +38,26 @@
 ## Screenshots
 
 ### 1. Sign In (`/login`)
-![Company Brain Login](./README-Images/CB_WEB/screencapture-company-brain-topaz-one-vercel-app-login-2026-11-27-11_43_20.png)
+![Company Brain Login](./docs/images/web/screencapture-company-brain-topaz-one-vercel-app-login-2026-11-27-11_43_20.png)
 
 ### 2. Ask the Company Brain (`/ask`)
-![Company Brain Ask](./README-Images/CB_WEB/screencapture-company-brain-topaz-one-vercel-app-ask-2026-11-27-11_42_39.png)
+![Company Brain Ask](./docs/images/web/screencapture-company-brain-topaz-one-vercel-app-ask-2026-11-27-11_42_39.png)
 
 ### 3. Document Registry (`/documents`)
-![Company Brain Documents](./README-Images/CB_WEB/screencapture-company-brain-topaz-one-vercel-app-documents-2026-11-27-11_42_54.png)
+![Company Brain Documents](./docs/images/web/screencapture-company-brain-topaz-one-vercel-app-documents-2026-11-27-11_42_54.png)
 
 ### 4. Upload a Document (`/upload`)
-![Company Brain Upload](./README-Images/CB_WEB/screencapture-company-brain-topaz-one-vercel-app-upload-2026-11-27-11_43_03.png)
+![Company Brain Upload](./docs/images/web/screencapture-company-brain-topaz-one-vercel-app-upload-2026-11-27-11_43_03.png)
 
 ### 5. Operations (`/ops`)
-![Company Brain Ops](./README-Images/CB_WEB/screencapture-company-brain-topaz-one-vercel-app-ops-2026-11-27-11_43_10.png)
+![Company Brain Ops](./docs/images/web/screencapture-company-brain-topaz-one-vercel-app-ops-2026-11-27-11_43_10.png)
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Linting:** Oxlint
+- **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Oxlint
+- **Automation / RAG:** Python, LangChain (`companybrain-automation/`)
 - **Deployment:** Vercel ([company-brain-topaz-one.vercel.app](https://company-brain-topaz-one.vercel.app))
 
 ---
@@ -66,51 +66,60 @@
 
 ```text
 RagBuilder/
-├── CompanyBrain Web/
-│   ├── BackEnd/                 # Upcoming backend / RAG API
-│   └── FrontEnd/                # React + Vite + Tailwind CSS demo app
+├── .gitignore
+├── README.md
+├── companybrain-web/
+│   ├── backend/                     # Web backend API (upcoming)
+│   │   ├── .env.example
+│   │   └── README.md
+│   └── frontend/                    # React + Vite + Tailwind CSS app
 │       ├── public/
 │       │   └── favicon.png
 │       ├── src/
-│       │   ├── assets/          # Brand logo (Logo.png)
+│       │   ├── assets/              # Brand logo (Logo.png)
 │       │   ├── components/
-│       │   │   ├── common/      # CitationModal, Toast
-│       │   │   ├── layout/      # AppShell, Sidebar, Topbar
-│       │   │   └── pages/       # LoginPage, AskPage, DocumentsPage, UploadPage, OpsPage
-│       │   ├── data/            # Static demo data & citations
-│       │   ├── hooks/           # useSpaRouter, useToast
-│       │   ├── utils/           # demoResponder
+│       │   │   ├── common/          # CitationModal, Toast
+│       │   │   ├── layout/          # AppShell, Sidebar, Topbar
+│       │   │   └── pages/           # LoginPage, AskPage, DocumentsPage, UploadPage, OpsPage
+│       │   ├── data/                # Static demo data & citations
+│       │   ├── hooks/               # useSpaRouter, useToast
+│       │   ├── utils/               # demoResponder
 │       │   ├── App.jsx
 │       │   ├── index.css
 │       │   └── main.jsx
 │       ├── index.html
 │       ├── package.json
+│       ├── vercel.json              # SPA route rewrites
 │       └── vite.config.js
-└── README-Images/
-    ├── CB_RAG/
-    └── CB_WEB/                  # Web interface screenshots
+├── companybrain-automation/         # Python RAG & evaluation service
+│   ├── app/
+│   │   └── __init__.py
+│   ├── eval/
+│   │   └── __init__.py
+│   ├── .dockerignore
+│   ├── .env.example
+│   ├── README.md
+│   └── requirements.txt
+└── docs/
+    └── images/
+        ├── rag/
+        └── web/                     # Web interface screenshots
 ```
 
 ---
 
 ## Getting Started
 
-### Prerequisites
+### Frontend
 
 - Node.js (v18+ recommended; built with v22)
 - npm
 
-### Run Locally
-
 ```bash
-cd "CompanyBrain Web/FrontEnd"
+cd companybrain-web/frontend
 npm install
 npm run dev
 ```
-
-### Available Scripts
-
-Inside `CompanyBrain Web/FrontEnd`:
 
 | Command | Description |
 | --- | --- |
@@ -118,3 +127,11 @@ Inside `CompanyBrain Web/FrontEnd`:
 | `npm run build` | Build the production bundle into `dist/` |
 | `npm run preview` | Preview the production build locally |
 | `npm run lint` | Run `oxlint` across the frontend source |
+
+### Python Automation / RAG
+
+```bash
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+pip install -r companybrain-automation/requirements.txt
+```
