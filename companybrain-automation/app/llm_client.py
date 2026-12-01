@@ -12,7 +12,7 @@ class LLMClient:
         self.provider = os.getenv("PROVIDER", "gemini").lower()
 
         if self.provider == "gemini":
-            self.llm = init_chat_model("google_genai:gemini-2.5-flash")
+            self.llm = init_chat_model("google_genai:gemini-3.5-flash")
         else:
             raise ValueError(f"Unsupported provider: {self.provider}")
 
