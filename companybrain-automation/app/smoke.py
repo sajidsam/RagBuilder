@@ -1,8 +1,16 @@
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from app.llm_client import LLMClient
 
 
 def main():
     client = LLMClient()
+    print(f"Calling Gemini ({client.model_name})...", flush=True)
+
     reply = client.chat("Say hello in one word.")
     print("Chat response:", reply)
 
