@@ -3,9 +3,12 @@
 .venv
 venv
 __pycache__
-*.pyc
+*.py[cod]
 .pytest_cache
 .ruff_cache
+.mypy_cache
 .env
 .env.*
 !.env.example
+docker-compose.yml
+README.md
