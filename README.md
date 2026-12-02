@@ -21,17 +21,26 @@
 
 **Company Brain** is a workspace interface and RAG system for querying internal company documents (Drive files, manual uploads, and fixtures) with grounded, page-level citations and retrieval observability.
 
-> **Note:** The current web application in `companybrain-web/frontend` runs as an interactive frontend demo backed by static data (`src/data/demoData.js`). `companybrain-web/backend` and `companybrain-automation` hold the upcoming API and LangChain RAG/evaluation services.
+- **`companybrain-web/frontend`** — Interactive React + Vite + Tailwind CSS demo interface deployed on Vercel (currently backed by static demo data in `src/data/demoData.js`).
+- **`companybrain-automation`** — Dockerized FastAPI + LangChain service with Google Gemini chat and embedding integration (`LLMClient`), smoke tests, and health-check endpoint (`GET /health`).
+- **`companybrain-web/backend`** — Placeholder for the upcoming web backend API.
 
 ---
 
 ## Key Features
 
+### Web Interface (`companybrain-web/frontend`)
 - **Demo Authentication (`/login`)** — Split-screen sign-in flow supporting email/password and Google demo login.
 - **Conversational Q&A with Citations (`/ask`)** — Interactive chat interface with clickable inline source chips (e.g. *Travel and Expense Policy p.4*, *Finance Approval Matrix p.2*) that open a source-page modal with highlighted bounding boxes, plus a **How this answer was made** retrieval breakdown panel.
 - **Document Registry (`/documents`)** — Filterable table of indexed files by name, owner, or type (`PDF`, `XLSX`, `DOCX`, `PDF scan`, `PPTX`), showing page count, source (`drive`, `upload`, `fixture`), update date, and status.
 - **Document Upload (`/upload`)** — Drag-and-drop and file-picker upload queue with simulated extraction progress and toast notifications.
 - **Operations Dashboard (`/ops`)** — Retrieval quality and latency KPIs (`Hit@5`, `Citation accuracy`, `Refusals correct`, `P50 latency`) alongside a recent questions log.
+
+### Automation & RAG Service (`companybrain-automation`)
+- **FastAPI Service (`app/main.py`)** — Exposes `GET /health` returning `{"status": "ok"}`, served via Uvicorn with Docker health checks.
+- **LangChain + Gemini Client (`app/llm_client.py`)** — Unified `LLMClient` wrapping chat (`gemini-3.5-flash-lite` default, configurable via `GEMINI_MODEL`) and embeddings (`models/gemini-embedding-001`), with explicit `.env` loading and request timeouts.
+- **Smoke Test (`app/smoke.py`)** — End-to-end verification for Gemini chat replies and 3072-dimension embedding generation.
+- **Docker Support (`Dockerfile`, `docker-compose.yml`)** — `python:3.12-slim` container with live-reload bind mounts for `app/` and `eval/`.
 
 ---
 
@@ -57,8 +66,8 @@
 ## Tech Stack
 
 - **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Oxlint
-- **Automation / RAG:** Python, LangChain (`companybrain-automation/`)
-- **Deployment:** Vercel ([company-brain-topaz-one.vercel.app](https://company-brain-topaz-one.vercel.app))
+- **Automation / RAG API:** Python 3.12, FastAPI, Uvicorn, LangChain, `langchain-google-genai` (Gemini), `python-dotenv`
+- **Containerization & Hosting:** Docker, Docker Compose, Vercel ([company-brain-topaz-one.vercel.app](https://company-brain-topaz-one.vercel.app))
 
 ---
 
@@ -91,13 +100,18 @@ RagBuilder/
 │       ├── package.json
 │       ├── vercel.json              # SPA route rewrites
 │       └── vite.config.js
-├── companybrain-automation/         # Python RAG & evaluation service
+├── companybrain-automation/         # Python FastAPI + LangChain RAG service
 │   ├── app/
-│   │   └── __init__.py
+│   │   ├── __init__.py
+│   │   ├── llm_client.py            # Gemini chat & embeddings wrapper
+│   │   ├── main.py                  # FastAPI app (/health)
+│   │   └── smoke.py                 # Gemini chat & embedding smoke test
 │   ├── eval/
 │   │   └── __init__.py
 │   ├── .dockerignore
 │   ├── .env.example
+│   ├── docker-compose.yml
+│   ├── Dockerfile
 │   ├── README.md
 │   └── requirements.txt
 └── docs/
@@ -128,10 +142,35 @@ npm run dev
 | `npm run preview` | Preview the production build locally |
 | `npm run lint` | Run `oxlint` across the frontend source |
 
-### Python Automation / RAG
+### Automation / RAG Service
+
+1. Create a `.env` file from `.env.example` inside `companybrain-automation/` and set your `GEMINI_API_KEY`:
+
+```env
+PROVIDER=gemini
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_API_KEY=your_api_key_here
+```
+
+2. **Run with Docker (recommended):**
 
 ```bash
+cd companybrain-automation
+docker compose up -d --build
+```
+
+- Health check: `http://localhost:8000/health` -> `{"status":"ok"}`
+- View logs: `docker compose logs -f`
+- Stop service: `docker compose down`
+
+3. **Or run locally with Python (`.venv`):**
+
+```powershell
 python -m venv .venv
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install -r companybrain-automation/requirements.txt
+.\.venv\Scripts\Activate.ps1
+pip install -r companybrain-automation\requirements.txt
+
+cd companybrain-automation
+python -m app.smoke                           # Verify Gemini chat & embeddings
+uvicorn app.main:app --reload --port 8000     # Start FastAPI server
 ```
