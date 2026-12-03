@@ -1,10 +1,10 @@
 # Company Brain — Automation & RAG
 
-Python RAG pipeline (`app/`) and evaluation suite (`eval/`) built with FastAPI and LangChain.
+Python RAG pipeline (`app/`) and evaluation suite (`eval/`) running inside Docker with FastAPI, LangChain (Gemini), and Docling.
 
 ## Environment Setup
 
-Copy `.env.example` to `.env` inside `companybrain-automation/` and set `GEMINI_API_KEY`:
+Copy `.env.example` to `.env` inside `companybrain-automation/` and set your `GEMINI_API_KEY` (optional for `/health` and `/parse`, required for Gemini chat/embeddings):
 
 ```env
 PROVIDER=gemini
@@ -12,18 +12,7 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_API_KEY=
 ```
 
-## Local Python Setup
-
-From the repository root (using the shared `.venv`):
-
-```powershell
-pip install -r companybrain-automation/requirements.txt
-cd companybrain-automation
-python -m app.smoke
-uvicorn app.main:app --reload --port 8000
-```
-
-## Docker Setup
+## Run with Docker
 
 From `companybrain-automation/`:
 
@@ -31,6 +20,10 @@ From `companybrain-automation/`:
 docker compose up -d --build
 ```
 
-- API health check: `http://localhost:8000/health` (`{"status":"ok"}`)
+- Health check: `GET http://localhost:8000/health` -> `{"status":"ok"}`
+- Run smoke test inside container:
+  ```bash
+  docker compose exec api python -m app.smoke
+  ```
 - View logs: `docker compose logs -f`
 - Stop containers: `docker compose down`
