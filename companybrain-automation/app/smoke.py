@@ -11,7 +11,7 @@ def main():
     client = LLMClient()
     print(f"Calling Gemini ({client.model_name})...", flush=True)
 
-    reply = client.chat("Say hello in one word.")
+    reply = client.chat("Tell me about one top rated movie/series released this month ")
     print("Chat response:", reply)
 
     vectors = client.embed(["Test document chunk"])
