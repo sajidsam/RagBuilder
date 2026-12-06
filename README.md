@@ -7,6 +7,8 @@
   <p>
     <a href="https://company-brain-topaz-one.vercel.app" target="_blank">Live Demo</a>
     ·
+    <a href="#rag-architecture">RAG Architecture</a>
+    ·
     <a href="#screenshots">Screenshots</a>
     ·
     <a href="#getting-started">Getting Started</a>
@@ -27,6 +29,20 @@
 
 ---
 
+## RAG Architecture
+
+Planned end-to-end RAG pipeline for **Company Brain**:
+
+![Company Brain Planned RAG Architecture](./docs/images/rag/company-brain-rag-architecture.jpg)
+
+1. **Data Sources** — Ingests documents from **Google Drive API**, **Local Corpus (Fixture)**, and **Manual Upload**.
+2. **Extraction & Chunking** — **Docling Service** (PDF/DOCX/OCR) extracts text, tables, and page metadata, followed by **Text Splitter** (LangChain Chunks + Page Metadata).
+3. **Storage & Indexing** — Dual storage across **PostgreSQL** (metadata, ACL permissions, keyword search) and **Qdrant** (vector embeddings).
+4. **Hybrid Retrieval & Agent** — Runs **User Question + ACL Filter** -> **Hybrid Search + RRF Merge** -> **LangGraph Agent + MCP Tools** -> **`LLMClient.chat()`**.
+5. **Interfaces** — Serves grounded cited answers in the **Web Chat UI** and metrics/traces in the **Streamlit Ops Dashboard**.
+
+---
+
 ## Key Features
 
 ### Web Interface (`companybrain-web/frontend`)
@@ -39,8 +55,9 @@
 ### Automation & RAG Service (`companybrain-automation`)
 - **FastAPI Service (`app/main.py`)** — Exposes `GET /health` returning `{"status": "ok"}`, served via Uvicorn with Docker health checks.
 - **LangChain + Gemini Client (`app/llm_client.py`)** — Unified `LLMClient` wrapping chat (`gemini-3.5-flash-lite` default, configurable via `GEMINI_MODEL`) and embeddings (`models/gemini-embedding-001`), with explicit `.env` loading and request timeouts.
-- **Smoke Test (`app/smoke.py`)** — End-to-end verification for Gemini chat replies and 3072-dimension embedding generation.
-- **Docker Support (`Dockerfile`, `docker-compose.yml`)** — `python:3.12-slim` container with live-reload bind mounts for `app/` and `eval/`.
+- **Document Extraction & Chunking (`app/parser.py`, Docling)** — Docling integration and LangChain `RecursiveCharacterTextSplitter` pipeline extracting page-aware chunks (`page`, `source`) from `./corpus`.
+- **Smoke Test (`app/smoke.py`)** — End-to-end verification for Gemini chat replies and 3072-dimension embedding generation (`docker compose exec api python -m app.smoke`).
+- **Docker Support (`Dockerfile`, `docker-compose.yml`)** — `python:3.12-slim` container with CPU PyTorch, persistent `docling_cache`, and live-reload bind mounts for `app/`, `eval/`, and `corpus/`.
 
 ---
 
@@ -66,7 +83,8 @@
 ## Tech Stack
 
 - **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Oxlint
-- **Automation / RAG API:** Python 3.12, FastAPI, Uvicorn, LangChain, `langchain-google-genai` (Gemini), `python-dotenv`
+- **Automation / RAG API:** Python 3.12, FastAPI, Uvicorn, LangChain, `langchain-google-genai` (Gemini), Docling, `python-dotenv`
+- **Planned Data & Agent Stack:** PostgreSQL, Qdrant, LangGraph, MCP Tools, Google Drive API, Streamlit
 - **Containerization & Hosting:** Docker, Docker Compose, Vercel ([company-brain-topaz-one.vercel.app](https://company-brain-topaz-one.vercel.app))
 
 ---
@@ -100,11 +118,12 @@ RagBuilder/
 │       ├── package.json
 │       ├── vercel.json              # SPA route rewrites
 │       └── vite.config.js
-├── companybrain-automation/         # Python FastAPI + LangChain RAG service
+├── companybrain-automation/         # Python FastAPI + LangChain + Docling service
 │   ├── app/
 │   │   ├── __init__.py
 │   │   ├── llm_client.py            # Gemini chat & embeddings wrapper
 │   │   ├── main.py                  # FastAPI app (/health)
+│   │   ├── parser.py                # Docling extraction & chunking
 │   │   └── smoke.py                 # Gemini chat & embedding smoke test
 │   ├── eval/
 │   │   └── __init__.py
@@ -116,7 +135,7 @@ RagBuilder/
 │   └── requirements.txt
 └── docs/
     └── images/
-        ├── rag/
+        ├── rag/                     # Planned RAG architecture diagram
         └── web/                     # Web interface screenshots
 ```
 
@@ -160,17 +179,6 @@ docker compose up -d --build
 ```
 
 - Health check: `http://localhost:8000/health` -> `{"status":"ok"}`
+- Run smoke test inside container: `docker compose exec api python -m app.smoke`
 - View logs: `docker compose logs -f`
 - Stop service: `docker compose down`
-
-3. **Or run locally with Python (`.venv`):**
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r companybrain-automation\requirements.txt
-
-cd companybrain-automation
-python -m app.smoke                           # Verify Gemini chat & embeddings
-uvicorn app.main:app --reload --port 8000     # Start FastAPI server
-```
