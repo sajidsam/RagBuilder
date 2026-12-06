@@ -14,8 +14,6 @@ DEFAULT_EMBEDDING_MODEL = "models/gemini-embedding-001"
 
 
 class LLMClient:
-    """Wrapper around LangChain chat and embedding models."""
-
     def __init__(self):
         self.provider = os.getenv("PROVIDER", "gemini").strip().lower()
 
