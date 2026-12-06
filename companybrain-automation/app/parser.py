@@ -1,7 +1,13 @@
 from pathlib import Path
+from docling.chunking import HybridChunker
 from docling.document_converter import DocumentConverter
+from docling_core.transforms.chunker.hierarchical_chunker import (
+    ChunkingDocSerializer,
+    ChunkingSerializerProvider,
+)
+from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+from docling_core.transforms.serializer.markdown import MarkdownTableSerializer
 from docling_core.types.doc import DoclingDocument
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 _CONTAINER_CORPUS_DIR = Path("/app/corpus")
 CORPUS_DIR = (
@@ -10,7 +16,19 @@ CORPUS_DIR = (
     else Path(__file__).resolve().parent.parent / "corpus"
 )
 
+_TOKENIZER_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+_MAX_CHUNK_TOKENS = 512
+
 _converter: DocumentConverter | None = None
+_chunker: HybridChunker | None = None
+
+
+class _MarkdownTableSerializerProvider(ChunkingSerializerProvider):
+    def get_serializer(self, doc: DoclingDocument) -> ChunkingDocSerializer:
+        return ChunkingDocSerializer(
+            doc=doc,
+            table_serializer=MarkdownTableSerializer(),
+        )
 
 
 def get_converter() -> DocumentConverter:
@@ -20,38 +38,46 @@ def get_converter() -> DocumentConverter:
     return _converter
 
 
+def get_chunker() -> HybridChunker:
+    global _chunker
+    if _chunker is None:
+        tokenizer = HuggingFaceTokenizer.from_pretrained(
+            model_name=_TOKENIZER_MODEL,
+            max_tokens=_MAX_CHUNK_TOKENS,
+        )
+        _chunker = HybridChunker(
+            tokenizer=tokenizer,
+            serializer_provider=_MarkdownTableSerializerProvider(),
+            merge_peers=True,
+        )
+    return _chunker
+
+
 def extract_with_docling(file_path: Path) -> DoclingDocument:
     result = get_converter().convert(file_path)
     return result.document
 
 
-def _extract_pages_markdown(document: DoclingDocument) -> dict[int, str]:
-    pages_markdown: dict[int, str] = {}
-
-    if document.pages:
-        for page_no in sorted(document.pages.keys()):
-            page_text = document.export_to_markdown(page_no=page_no).strip()
-            if page_text:
-                pages_markdown[page_no] = page_text
-        return pages_markdown
-
-    full_text = document.export_to_markdown().strip()
-    if full_text:
-        pages_markdown[1] = full_text
-    return pages_markdown
-
-
 def chunk_document(document: DoclingDocument, source_path: str) -> list[dict]:
-    splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=100)
+    chunker = get_chunker()
     chunks: list[dict] = []
 
-    for page_no, page_text in _extract_pages_markdown(document).items():
-        for chunk in splitter.split_text(page_text):
-            chunks.append({
-                "text": chunk,
-                "page": page_no,
-                "source": source_path,
-            })
+    for chunk in chunker.chunk(dl_doc=document):
+        text = chunker.contextualize(chunk=chunk).strip()
+        if not text:
+            continue
+        pages = sorted({
+            prov.page_no
+            for item in chunk.meta.doc_items
+            for prov in item.prov
+        })
+        chunks.append({
+            "text": text,
+            "page": pages[0] if pages else 1,
+            "pages": pages or [1],
+            "headings": list(chunk.meta.headings or []),
+            "source": source_path,
+        })
 
     return chunks
 
