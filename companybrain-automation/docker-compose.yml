@@ -39,9 +39,12 @@ services:
       - ./eval:/app/eval
       - docling_cache:/root/.cache
       - ./corpus:/app/corpus
+      - ./credentials:/app/credentials
+      - gdrive_cache:/app/gdrive_cache
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     restart: unless-stopped
 
 volumes:
   docling_cache:
   postgres_data:
+  gdrive_cache:

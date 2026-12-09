@@ -7,3 +7,6 @@ python-multipart>=0.0.9
 docling==2.156.0
 langchain-text-splitters
 httpx
+google-api-python-client
+google-auth
+google-auth-oauthlib

@@ -12,3 +12,5 @@ __pycache__
 !.env.example
 docker-compose.yml
 README.md
+credentials
+gdrive_cache
