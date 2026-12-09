@@ -1,6 +1,10 @@
-from fastapi import FastAPI, HTTPException
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import RedirectResponse
 
+from app.db import init_db, keyword_search, list_documents
+from app.ingest import ingest_from_source, ingest_uploaded_file
 from app.source_adapter import (
     build_oauth_client_config,
     complete_drive_oauth,
@@ -8,7 +12,14 @@ from app.source_adapter import (
     start_drive_oauth,
 )
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/health")
@@ -50,5 +61,72 @@ def google_auth_callback(
     return {
         "status": "authorized",
         "token_file": str(token_path),
-        "next_step": "Run: docker compose exec api python -m app.parser --source drive",
+        "next_step": "Run: docker compose exec api python -m app.ingest --source drive",
+    }
+
+
+@app.get("/documents")
+def get_documents(
+    owner: str | None = Query(default=None),
+    source_type: str | None = Query(default=None),
+):
+    return {"documents": list_documents(owner=owner, source_type=source_type)}
+
+
+@app.post("/ingest")
+def trigger_ingest(
+    source: str | None = Query(default=None),
+    folder_id: str | None = Query(default=None),
+    owner: str = Query(default="default"),
+    full: bool = Query(default=False),
+):
+    try:
+        return ingest_from_source(
+            source=source,
+            folder_id=folder_id,
+            owner=owner,
+            use_saved_cursor=not full,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/upload")
+async def upload_documents(
+    files: list[UploadFile] = File(...),
+    owner: str = Form(default="default"),
+):
+    results = []
+    for upload in files:
+        content = await upload.read()
+        if not content:
+            continue
+        results.append(
+            ingest_uploaded_file(
+                filename=upload.filename or "document.bin",
+                content=content,
+                content_type=upload.content_type or "",
+                owner=owner,
+            )
+        )
+    return {"results": results}
+
+
+@app.get("/search/keyword")
+def search_keyword(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=10, ge=1, le=50),
+    owner: str | None = Query(default=None),
+    mime: str | None = Query(default=None),
+    folder: str | None = Query(default=None),
+):
+    return {
+        "query": q,
+        "results": keyword_search(
+            query=q,
+            limit=limit,
+            owner=owner,
+            mime=mime,
+            folder=folder,
+        ),
     }

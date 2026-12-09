@@ -1,0 +1,244 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+import psycopg
+from psycopg.rows import dict_row
+
+ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH)
+
+
+def get_database_url() -> str:
+    env_url = os.getenv("DATABASE_URL", "").strip()
+    if env_url:
+        return env_url
+    user = os.getenv("POSTGRES_USER", "postgres").strip()
+    password = os.getenv("POSTGRES_PASSWORD", "postgres").strip()
+    host = "postgres" if Path("/.dockerenv").exists() else "localhost"
+    db_name = os.getenv("POSTGRES_DB", "companybrain").strip()
+    return f"postgresql://{user}:{password}@{host}:5432/{db_name}"
+
+
+def get_connection() -> psycopg.Connection:
+    return psycopg.connect(get_database_url(), row_factory=dict_row)
+
+
+def init_db() -> None:
+    ddl = """
+    CREATE TABLE IF NOT EXISTS documents (
+        source_id TEXT PRIMARY KEY,
+        drive_file_id TEXT,
+        source_type TEXT NOT NULL CHECK (source_type IN ('drive', 'fixture', 'upload')),
+        revision TEXT NOT NULL DEFAULT '',
+        path TEXT NOT NULL,
+        mime TEXT NOT NULL DEFAULT '',
+        owner TEXT NOT NULL DEFAULT 'default',
+        acl TEXT[] NOT NULL DEFAULT ARRAY['default']::TEXT[],
+        pages INTEGER[] NOT NULL DEFAULT ARRAY[]::INTEGER[],
+        checksum TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_documents_checksum ON documents (checksum);
+    CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents (owner);
+    CREATE INDEX IF NOT EXISTS idx_documents_acl ON documents USING GIN (acl);
+
+    CREATE TABLE IF NOT EXISTS chunks (
+        chunk_id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL REFERENCES documents(source_id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        page INTEGER NOT NULL DEFAULT 1,
+        pages INTEGER[] NOT NULL DEFAULT ARRAY[1]::INTEGER[],
+        headings TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+        text TEXT NOT NULL,
+        search_vector TSVECTOR NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chunks_source_id ON chunks (source_id);
+    CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks (page);
+    CREATE INDEX IF NOT EXISTS idx_chunks_search_vector ON chunks USING GIN (search_vector);
+
+    CREATE TABLE IF NOT EXISTS sync_state (
+        source_key TEXT PRIMARY KEY,
+        cursor TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    """
+    with get_connection() as conn:
+        with conn.transaction():
+            conn.execute(ddl)
+
+
+def get_existing_checksums(source_type: str | None = None) -> dict[str, str]:
+    query = "SELECT source_id, checksum FROM documents"
+    params: tuple = ()
+    if source_type:
+        query += " WHERE source_type = %s"
+        params = (source_type,)
+    with get_connection() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return {row["source_id"]: row["checksum"] for row in rows}
+
+
+def get_document_by_checksum(checksum: str) -> dict | None:
+    query = """
+    SELECT source_id, drive_file_id, source_type, revision, path, mime,
+           owner, acl, pages, checksum, created_at, updated_at
+    FROM documents
+    WHERE checksum = %s
+    LIMIT 1
+    """
+    with get_connection() as conn:
+        return conn.execute(query, (checksum,)).fetchone()
+
+
+def upsert_document_and_chunks(doc_info: dict, chunks: list[dict]) -> None:
+    upsert_doc_sql = """
+    INSERT INTO documents (
+        source_id, drive_file_id, source_type, revision, path,
+        mime, owner, acl, pages, checksum, updated_at
+    )
+    VALUES (
+        %(source_id)s, %(drive_file_id)s, %(source_type)s, %(revision)s, %(path)s,
+        %(mime)s, %(owner)s, %(acl)s, %(pages)s, %(checksum)s, NOW()
+    )
+    ON CONFLICT (source_id) DO UPDATE SET
+        drive_file_id = EXCLUDED.drive_file_id,
+        source_type = EXCLUDED.source_type,
+        revision = EXCLUDED.revision,
+        path = EXCLUDED.path,
+        mime = EXCLUDED.mime,
+        owner = EXCLUDED.owner,
+        acl = EXCLUDED.acl,
+        pages = EXCLUDED.pages,
+        checksum = EXCLUDED.checksum,
+        updated_at = NOW()
+    """
+    insert_chunk_sql = """
+    INSERT INTO chunks (chunk_id, source_id, chunk_index, page, pages, headings, text, search_vector)
+    VALUES (
+        %(chunk_id)s, %(source_id)s, %(chunk_index)s, %(page)s, %(pages)s, %(headings)s, %(text)s,
+        to_tsvector('english', array_to_string(%(headings)s::TEXT[], ' ') || ' ' || %(text)s)
+    )
+    """
+    with get_connection() as conn:
+        with conn.transaction():
+            conn.execute(upsert_doc_sql, doc_info)
+            conn.execute("DELETE FROM chunks WHERE source_id = %s", (doc_info["source_id"],))
+            if chunks:
+                with conn.cursor() as cur:
+                    cur.executemany(insert_chunk_sql, chunks)
+
+
+def delete_documents(source_ids: list[str]) -> int:
+    if not source_ids:
+        return 0
+    with get_connection() as conn:
+        with conn.transaction():
+            cur = conn.execute(
+                "DELETE FROM documents WHERE source_id = ANY(%s)",
+                (source_ids,),
+            )
+            return cur.rowcount
+
+
+def list_documents(
+    owner: str | None = None,
+    source_type: str | None = None,
+) -> list[dict]:
+    conditions: list[str] = []
+    params: list = []
+    if owner:
+        conditions.append("(d.owner = %s OR %s = ANY(d.acl))")
+        params.extend([owner, owner])
+    if source_type:
+        conditions.append("d.source_type = %s")
+        params.append(source_type)
+
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    query = f"""
+    SELECT d.source_id, d.drive_file_id, d.source_type, d.revision, d.path,
+           d.mime, d.owner, d.acl, d.pages, d.checksum,
+           d.created_at, d.updated_at, COUNT(c.chunk_id) AS chunk_count
+    FROM documents d
+    LEFT JOIN chunks c ON c.source_id = d.source_id
+    {where_clause}
+    GROUP BY d.source_id
+    ORDER BY d.path ASC
+    """
+    with get_connection() as conn:
+        return conn.execute(query, tuple(params)).fetchall()
+
+
+def keyword_search(
+    query: str,
+    limit: int = 10,
+    owner: str | None = None,
+    mime: str | None = None,
+    folder: str | None = None,
+) -> list[dict]:
+    cleaned = query.strip()
+    if not cleaned:
+        return []
+
+    conditions = ["c.search_vector @@ q"]
+    params: list = [cleaned]
+    if owner:
+        conditions.append("(d.owner = %s OR %s = ANY(d.acl))")
+        params.extend([owner, owner])
+    if mime:
+        conditions.append("d.mime = %s")
+        params.append(mime)
+    if folder:
+        prefix = folder.strip("/")
+        conditions.append("d.path LIKE %s")
+        params.append(f"{prefix}/%")
+
+    params.append(limit)
+    where_clause = " AND ".join(conditions)
+    sql = f"""
+    SELECT c.chunk_id,
+           c.source_id,
+           d.path AS doc,
+           c.page,
+           c.pages,
+           c.headings,
+           c.text AS snippet,
+           d.mime,
+           d.owner,
+           d.source_type,
+           ts_rank_cd(c.search_vector, q) AS score
+    FROM chunks c
+    JOIN documents d ON d.source_id = c.source_id
+    CROSS JOIN plainto_tsquery('english', %s) AS q
+    WHERE {where_clause}
+    ORDER BY score DESC, c.page ASC
+    LIMIT %s
+    """
+    with get_connection() as conn:
+        return conn.execute(sql, tuple(params)).fetchall()
+
+
+def get_sync_cursor(source_key: str) -> str | None:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT cursor FROM sync_state WHERE source_key = %s",
+            (source_key,),
+        ).fetchone()
+    return row["cursor"] if row else None
+
+
+def save_sync_cursor(source_key: str, cursor: str | None) -> None:
+    sql = """
+    INSERT INTO sync_state (source_key, cursor, updated_at)
+    VALUES (%s, %s, NOW())
+    ON CONFLICT (source_key) DO UPDATE SET
+        cursor = EXCLUDED.cursor,
+        updated_at = NOW()
+    """
+    with get_connection() as conn:
+        with conn.transaction():
+            conn.execute(sql, (source_key, cursor))
