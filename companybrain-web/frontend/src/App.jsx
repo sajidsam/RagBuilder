@@ -58,7 +58,7 @@ export default function App() {
   function renderPage() {
     switch (activeView) {
       case 'docs':
-        return <DocumentsPage />
+        return <DocumentsPage onNotify={showToast} />
       case 'upload':
         return <UploadPage onNotify={showToast} />
       case 'ops':

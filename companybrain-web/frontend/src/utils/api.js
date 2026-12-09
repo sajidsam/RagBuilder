@@ -1,0 +1,56 @@
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
+  /\/+$/,
+  '',
+)
+
+async function requestJson(path, options = {}) {
+  const response = await fetch(`${API_BASE}${path}`, options)
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.detail || `Request failed (${response.status})`)
+  }
+  return data
+}
+
+export function getGoogleLoginUrl() {
+  return `${API_BASE}/auth/google/login`
+}
+
+export async function fetchDocuments({ sourceType } = {}) {
+  const params = new URLSearchParams()
+  if (sourceType && sourceType !== 'all') {
+    params.set('source_type', sourceType)
+  }
+  const qs = params.toString()
+  return requestJson(`/documents${qs ? `?${qs}` : ''}`)
+}
+
+export async function fetchDocumentChunks(sourceId) {
+  const params = new URLSearchParams({ source_id: sourceId })
+  return requestJson(`/chunks?${params.toString()}`)
+}
+
+export async function triggerIngest({ source = 'fixture', full = false } = {}) {
+  const params = new URLSearchParams({ source, full: String(full) })
+  return requestJson(`/ingest?${params.toString()}`, { method: 'POST' })
+}
+
+export async function uploadDocuments(files) {
+  const formData = new FormData()
+  for (const file of files) {
+    formData.append('files', file)
+  }
+  return requestJson('/upload', {
+    method: 'POST',
+    body: formData,
+  })
+}
+
+export async function searchKeyword(query, limit = 10) {
+  const params = new URLSearchParams({ q: query, limit: String(limit) })
+  return requestJson(`/search/keyword?${params.toString()}`)
+}
+
+export async function fetchGoogleAuthStatus() {
+  return requestJson('/auth/google/status')
+}

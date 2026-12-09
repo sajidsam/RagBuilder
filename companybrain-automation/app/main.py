@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 
-from app.db import init_db, keyword_search, list_documents
+from app.db import get_document_chunks, init_db, keyword_search, list_documents
 from app.ingest import ingest_from_source, ingest_uploaded_file
 from app.source_adapter import (
     build_oauth_client_config,
@@ -20,6 +21,19 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")
@@ -71,6 +85,17 @@ def get_documents(
     source_type: str | None = Query(default=None),
 ):
     return {"documents": list_documents(owner=owner, source_type=source_type)}
+
+
+@app.get("/chunks")
+def get_chunks(
+    source_id: str = Query(..., min_length=1),
+    page: int | None = Query(default=None, ge=1),
+):
+    return {
+        "source_id": source_id,
+        "chunks": get_document_chunks(source_id=source_id, page=page),
+    }
 
 
 @app.post("/ingest")
