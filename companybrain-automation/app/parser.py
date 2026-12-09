@@ -16,6 +16,7 @@ CORPUS_DIR = (
     else Path(__file__).resolve().parent.parent / "corpus"
 )
 
+_SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx", ".md", ".txt", ".html", ".csv"}
 _TOKENIZER_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 _MAX_CHUNK_TOKENS = 512
 
@@ -53,6 +54,16 @@ def get_chunker() -> HybridChunker:
     return _chunker
 
 
+def list_corpus_files(corpus_dir: Path = CORPUS_DIR) -> list[Path]:
+    return [
+        f
+        for f in sorted(corpus_dir.rglob("*"))
+        if f.is_file()
+        and not f.name.startswith((".", "~"))
+        and f.suffix.lower() in _SUPPORTED_EXTENSIONS
+    ]
+
+
 def extract_with_docling(file_path: Path) -> DoclingDocument:
     result = get_converter().convert(file_path)
     return result.document
@@ -73,6 +84,7 @@ def chunk_document(document: DoclingDocument, source_path: str) -> list[dict]:
         })
         chunks.append({
             "text": text,
+            "chunk_index": len(chunks),
             "page": pages[0] if pages else 1,
             "pages": pages or [1],
             "headings": list(chunk.meta.headings or []),
@@ -82,15 +94,40 @@ def chunk_document(document: DoclingDocument, source_path: str) -> list[dict]:
     return chunks
 
 
+def parse_file(file_path: Path, corpus_dir: Path = CORPUS_DIR) -> list[dict]:
+    source_path = (
+        file_path.relative_to(corpus_dir).as_posix()
+        if file_path.is_relative_to(corpus_dir)
+        else str(file_path)
+    )
+    doc = extract_with_docling(file_path)
+    return chunk_document(doc, source_path)
+
+
+def parse_corpus(corpus_dir: Path = CORPUS_DIR) -> list[dict]:
+    all_chunks: list[dict] = []
+    for file_path in list_corpus_files(corpus_dir):
+        all_chunks.extend(parse_file(file_path, corpus_dir=corpus_dir))
+    return all_chunks
+
+
 if __name__ == "__main__":
-    files = [f for f in sorted(CORPUS_DIR.rglob("*")) if f.is_file()]
+    files = list_corpus_files(CORPUS_DIR)
     print(f"Total files found: {len(files)}")
 
-    if files:
-        first_file = files[0]
-        print(f"Testing extraction on: {first_file}")
-        doc = extract_with_docling(first_file)
-        result_chunks = chunk_document(doc, str(first_file))
-        print(f"Total chunks created: {len(result_chunks)}")
-        if result_chunks:
-            print("Sample chunk:", result_chunks[0])
+    all_chunks: list[dict] = []
+    empty_files: list[str] = []
+
+    for idx, file_path in enumerate(files, start=1):
+        chunks = parse_file(file_path, corpus_dir=CORPUS_DIR)
+        rel_path = chunks[0]["source"] if chunks else file_path.name
+        print(f"[{idx}/{len(files)}] {rel_path} -> {len(chunks)} chunks", flush=True)
+        if not chunks:
+            empty_files.append(str(file_path))
+        all_chunks.extend(chunks)
+
+    print(f"Total chunks created across all files: {len(all_chunks)}")
+    if empty_files:
+        print("Files with 0 chunks:", empty_files)
+    if all_chunks:
+        print("Sample chunk:", all_chunks[0])
