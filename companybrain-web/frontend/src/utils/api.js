@@ -1,7 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(
-  /\/+$/,
-  '',
-)
+const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 async function requestJson(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, options)
@@ -13,7 +10,10 @@ async function requestJson(path, options = {}) {
 }
 
 export function getGoogleLoginUrl() {
-  return `${API_BASE}/auth/google/login`
+  const directBase = (
+    import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  ).replace(/\/+$/, '')
+  return `${directBase}/auth/google/login`
 }
 
 export async function fetchDocuments({ sourceType } = {}) {
