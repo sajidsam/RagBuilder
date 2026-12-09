@@ -39,7 +39,7 @@ export default function App() {
   function handleGoogleSignIn() {
     setSignedIn(true)
     navigateToView('ask')
-    showToast('Signed in with Google (demo)')
+    showToast('Signed in with Google')
   }
 
   function handleResetDemo() {

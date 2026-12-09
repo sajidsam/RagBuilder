@@ -1,94 +1,129 @@
 import { useState } from 'react'
 import logo from '../../assets/Logo.png'
 
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3.01c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.96H1.28v3.1A12 12 0 0 0 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0 7.31 0 3.25 2.69 1.28 6.62l4 3.1c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  )
+}
+
 export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
-  const [email, setEmail] = useState('sam@northwind.example')
-  const [password, setPassword] = useState('demo-password')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   function handleSubmit(e) {
     e.preventDefault()
-    onEmailSignIn(email.trim() || 'sam@northwind.example')
+    onEmailSignIn(email.trim() || 'sam2026cb@gmail.com')
   }
 
   return (
     <section className="login" aria-label="Sign in">
-      <div className="login-brand">
-        <div className="brandmark">
-          <img src={logo} alt="Company Brain logo" className="brand-logo" />
-          <span>Company Brain</span>
+      <div className="login-shell">
+        <div className="login-brand">
+          <div className="brandmark">
+            <img src={logo} alt="Company Brain logo" className="brand-logo" />
+            <span>Company Brain</span>
+          </div>
+
+          <div className="login-hero">
+            <h1>
+              Ask your company.
+              <br />
+              Get cited answers.
+            </h1>
+            <p>
+              Unified knowledge across Drive, uploaded docs, and connected tools.
+            </p>
+            <div className="login-chips">
+              <span className="login-chip">Page citations</span>
+              <span className="login-chip">Private ACL</span>
+              <span className="login-chip">Hybrid search</span>
+            </div>
+          </div>
         </div>
 
-        <div>
-          <h1>
-            Ask your company.
-            <br />
-            Get answers with sources.
-          </h1>
-          <p>
-            One index across Drive, uploads, and connected tools. Every answer
-            links to the exact page.
-          </p>
-          <ul className="login-points">
-            <li>Document registry with page-level citations</li>
-            <li>Your documents stay separate from other users</li>
-            <li>MCP tools for search and external systems</li>
-          </ul>
-        </div>
-
-        <div className="login-foot">Demo interface · static data · no backend</div>
-      </div>
-
-      <div className="login-panel">
-        <div className="auth-card">
-          <h2>Sign in</h2>
-          <p className="sub">Use your work account to open the company brain.</p>
-
-          <form onSubmit={handleSubmit}>
-            <div className="field">
-              <label htmlFor="work-email">Work email</label>
-              <input
-                id="work-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
+        <div className="login-panel">
+          <div className="auth-card">
+            <div className="auth-head">
+              <h2>Welcome back</h2>
+              <p className="sub">Sign in to your workspace</p>
             </div>
 
-            <div className="field">
-              <label htmlFor="work-password">Password</label>
-              <input
-                id="work-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-
-            <button type="submit" className="btn full">
-              Continue
+            <button
+              type="button"
+              className="btn full google"
+              onClick={onGoogleSignIn}
+            >
+              <GoogleIcon />
+              <span>Continue with Google</span>
             </button>
-          </form>
 
-          <div className="divider">or</div>
+            <div className="divider">or continue with email</div>
 
-          <button
-            type="button"
-            className="btn full google"
-            onClick={onGoogleSignIn}
-          >
-            <span className="g-dot" aria-hidden="true" />
-            <span>Continue with Google</span>
-          </button>
+            <form onSubmit={handleSubmit}>
+              <div className="field">
+                <label htmlFor="work-email">Work email</label>
+                <input
+                  id="work-email"
+                  type="email"
+                  placeholder="sam2026cb@gmail.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
 
-          <p className="fine">
-            No account?{' '}
-            <a href="#" onClick={(e) => e.preventDefault()}>
-              Create one
-            </a>{' '}
-            · Demo accepts any values
-          </p>
+              <div className="field">
+                <div className="field-row">
+                  <label htmlFor="work-password">Password</label>
+                  <button
+                    type="button"
+                    className="pw-toggle"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                <input
+                  id="work-password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+
+              <button type="submit" className="btn full login-submit">
+                Sign in
+              </button>
+            </form>
+
+            <p className="fine">
+              Need an account?{' '}
+              <a href="#" onClick={(e) => e.preventDefault()}>
+                Create one
+              </a>
+            </p>
+          </div>
         </div>
       </div>
     </section>
