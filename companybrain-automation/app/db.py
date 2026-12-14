@@ -62,6 +62,13 @@ def init_db() -> None:
         " cursor TEXT,"
         " updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
         ");"
+        "CREATE TABLE IF NOT EXISTS embedding_cache ("
+        " content_hash TEXT NOT NULL,"
+        " model_name TEXT NOT NULL,"
+        " embedding DOUBLE PRECISION[] NOT NULL,"
+        " created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"
+        " PRIMARY KEY (content_hash, model_name)"
+        ");"
     )
     with get_connection() as conn:
         with conn.transaction():
@@ -253,3 +260,47 @@ def save_sync_cursor(source_key: str, cursor: str | None) -> None:
     with get_connection() as conn:
         with conn.transaction():
             conn.execute(sql, (source_key, cursor))
+
+
+def get_cached_embeddings(
+    content_hashes: list[str],
+    model_name: str,
+) -> dict[str, list[float]]:
+    if not content_hashes:
+        return {}
+    sql = (
+        "SELECT content_hash, embedding"
+        " FROM embedding_cache"
+        " WHERE model_name = %s AND content_hash = ANY(%s)"
+    )
+    with get_connection() as conn:
+        rows = conn.execute(sql, (model_name, content_hashes)).fetchall()
+    return {row["content_hash"]: list(row["embedding"]) for row in rows}
+
+
+def save_cached_embeddings(
+    entries: list[tuple[str, str, list[float]]],
+) -> None:
+    if not entries:
+        return
+    sql = (
+        "INSERT INTO embedding_cache (content_hash, model_name, embedding)"
+        " VALUES (%s, %s, %s)"
+        " ON CONFLICT (content_hash, model_name) DO NOTHING"
+    )
+    with get_connection() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.executemany(sql, entries)
+
+
+def get_all_chunks_for_indexing() -> list[dict]:
+    sql = (
+        "SELECT c.chunk_id, c.source_id, c.chunk_index, c.page, c.pages, c.headings, c.text,"
+        " d.path AS source, d.mime, d.owner, d.acl, d.source_type"
+        " FROM chunks c"
+        " JOIN documents d ON d.source_id = c.source_id"
+        " ORDER BY d.path ASC, c.chunk_index ASC"
+    )
+    with get_connection() as conn:
+        return conn.execute(sql).fetchall()

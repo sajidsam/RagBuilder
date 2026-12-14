@@ -6,6 +6,7 @@ import tempfile
 
 from app.db import (
     delete_documents,
+    get_all_chunks_for_indexing,
     get_document_by_checksum,
     get_existing_checksums,
     get_sync_cursor,
@@ -15,6 +16,7 @@ from app.db import (
 )
 from app.parser import chunk_document, extract_with_docling, parse_source
 from app.source_adapter import SourceDocument, get_source_adapter
+from app.vector_store import delete_vectors_by_source_ids, index_chunks_to_qdrant
 
 
 def _sync_key(source_type: str, folder_id: str | None) -> str:
@@ -52,11 +54,17 @@ def ingest_from_source(
     for ch in chunks:
         chunks_by_source.setdefault(ch["source_id"], []).append(ch)
 
+    vectors_written = 0
     for doc_info in docs:
         doc_chunks = chunks_by_source.get(doc_info["source_id"], [])
         upsert_document_and_chunks(doc_info, doc_chunks)
+        if doc_chunks:
+            vectors_written += index_chunks_to_qdrant(doc_chunks)
 
-    deleted_count = delete_documents(result["deleted_source_ids"])
+    deleted_ids = result["deleted_source_ids"]
+    deleted_count = delete_documents(deleted_ids)
+    delete_vectors_by_source_ids(deleted_ids)
+
     if adapter.source_type == "drive" and result["next_cursor"]:
         save_sync_cursor(key, result["next_cursor"])
 
@@ -66,7 +74,18 @@ def ingest_from_source(
         "skipped_documents": len(result["skipped_files"]),
         "deleted_documents": deleted_count,
         "chunks_written": len(chunks),
+        "vectors_written": vectors_written,
         "next_cursor": result["next_cursor"],
+    }
+
+
+def index_existing_chunks_to_qdrant() -> dict:
+    init_db()
+    chunks = get_all_chunks_for_indexing()
+    vectors_written = index_chunks_to_qdrant(chunks)
+    return {
+        "chunks_found": len(chunks),
+        "vectors_written": vectors_written,
     }
 
 
@@ -86,6 +105,7 @@ def ingest_uploaded_file(
             "status": "skipped_duplicate",
             "document": existing,
             "chunks_written": 0,
+            "vectors_written": 0,
         }
 
     mime = content_type or mimetypes.guess_type(clean_name)[0] or "application/octet-stream"
@@ -124,11 +144,13 @@ def ingest_uploaded_file(
         "checksum": checksum,
     }
     upsert_document_and_chunks(doc_info, chunks)
+    vectors_written = index_chunks_to_qdrant(chunks)
 
     return {
         "status": "indexed",
         "document": doc_info,
         "chunks_written": len(chunks),
+        "vectors_written": vectors_written,
     }
 
 
@@ -138,15 +160,19 @@ def _parse_args() -> argparse.Namespace:
     cli.add_argument("--folder-id", default=None)
     cli.add_argument("--owner", default="default")
     cli.add_argument("--full", action="store_true")
+    cli.add_argument("--vectors-only", action="store_true")
     return cli.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    summary = ingest_from_source(
-        source=args.source,
-        folder_id=args.folder_id,
-        owner=args.owner,
-        use_saved_cursor=not args.full,
-    )
+    if args.vectors_only:
+        summary = index_existing_chunks_to_qdrant()
+    else:
+        summary = ingest_from_source(
+            source=args.source,
+            folder_id=args.folder_id,
+            owner=args.owner,
+            use_saved_cursor=not args.full,
+        )
     print(summary)

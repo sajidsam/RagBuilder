@@ -5,7 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 
 from app.db import get_document_chunks, init_db, keyword_search, list_documents
-from app.ingest import ingest_from_source, ingest_uploaded_file
+from app.ingest import (
+    index_existing_chunks_to_qdrant,
+    ingest_from_source,
+    ingest_uploaded_file,
+)
+from app.retriever import hybrid_search
 from app.source_adapter import (
     build_oauth_client_config,
     complete_drive_oauth,
@@ -130,6 +135,31 @@ async def upload_documents(
             )
         )
     return {"results": results}
+
+
+@app.get("/search")
+def search_hybrid(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=5, ge=1, le=50),
+    owner: str | None = Query(default=None),
+    mime: str | None = Query(default=None),
+    folder: str | None = Query(default=None),
+):
+    return hybrid_search(
+        query=q,
+        limit=limit,
+        owner=owner,
+        mime=mime,
+        folder=folder,
+    )
+
+
+@app.post("/vectors/sync")
+def sync_vectors():
+    try:
+        return index_existing_chunks_to_qdrant()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/search/keyword")
