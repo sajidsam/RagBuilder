@@ -4,6 +4,7 @@ import {
   fetchDocumentChunks,
   fetchDocuments,
   fetchGoogleAuthStatus,
+  fetchSeedStatus,
   getGoogleLoginUrl,
   searchKeyword,
   triggerIngest,
@@ -48,6 +49,7 @@ export default function DocumentsPage({ onNotify }) {
   const [kwResults, setKwResults] = useState([])
   const [kwLoading, setKwLoading] = useState(false)
   const [kwError, setKwError] = useState('')
+  const [seedState, setSeedState] = useState('idle')
 
   const loadDocuments = useCallback(async () => {
     setLoading(true)
@@ -64,21 +66,35 @@ export default function DocumentsPage({ onNotify }) {
 
   useEffect(() => {
     let active = true
-    fetchDocuments()
-      .then((data) => {
+    let timer = null
+
+    async function refresh() {
+      try {
+        const [docData, seedData] = await Promise.all([
+          fetchDocuments(),
+          fetchSeedStatus().catch(() => ({ state: 'idle' })),
+        ])
         if (!active) return
-        setDocs(data.documents || [])
+        const nextDocs = docData.documents || []
+        const nextSeedState = seedData.state || 'idle'
+        setDocs(nextDocs)
+        setSeedState(nextSeedState)
         setError('')
-      })
-      .catch((err) => {
+        if (nextDocs.length === 0 && nextSeedState === 'running') {
+          timer = setTimeout(refresh, 4000)
+        }
+      } catch (err) {
         if (!active) return
         setError(err.message || 'Could not load documents from backend')
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+
+    refresh()
     return () => {
       active = false
+      if (timer) clearTimeout(timer)
     }
   }, [])
 
@@ -278,7 +294,9 @@ export default function DocumentsPage({ onNotify }) {
                     <tr>
                       <td colSpan={8} style={{ color: 'var(--muted)' }}>
                         {docs.length === 0
-                          ? 'No documents indexed yet. Click "Sync Local" or upload files.'
+                          ? seedState === 'running'
+                            ? 'Auto-seeding corpus documents in background... This page will update automatically.'
+                            : 'No documents indexed yet. Click "Sync Local" or upload files.'
                           : `No documents match "${query}".`}
                       </td>
                     </tr>

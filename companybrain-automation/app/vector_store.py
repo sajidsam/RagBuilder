@@ -44,6 +44,23 @@ def get_qdrant_client() -> QdrantClient:
     return QdrantClient(url=get_qdrant_url(), check_compatibility=False)
 
 
+def has_embedding_api_key() -> bool:
+    return bool(
+        (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    )
+
+
+def qdrant_point_count() -> int:
+    try:
+        client = get_qdrant_client()
+        name = get_collection_name()
+        if not client.collection_exists(name):
+            return 0
+        return int(client.get_collection(name).points_count or 0)
+    except Exception:
+        return 0
+
+
 def _content_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

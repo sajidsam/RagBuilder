@@ -54,3 +54,7 @@ export async function searchKeyword(query, limit = 10) {
 export async function fetchGoogleAuthStatus() {
   return requestJson('/auth/google/status')
 }
+
+export async function fetchSeedStatus() {
+  return requestJson('/seed/status')
+}

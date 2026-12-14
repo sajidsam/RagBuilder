@@ -75,6 +75,12 @@ def init_db() -> None:
             conn.execute(ddl)
 
 
+def count_documents() -> int:
+    with get_connection() as conn:
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM documents").fetchone()
+    return int(row["cnt"]) if row else 0
+
+
 def get_existing_checksums(source_type: str | None = None) -> dict[str, str]:
     query = "SELECT source_id, checksum FROM documents"
     params: tuple = ()

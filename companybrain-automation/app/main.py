@@ -6,9 +6,11 @@ from fastapi.responses import RedirectResponse
 
 from app.db import get_document_chunks, init_db, keyword_search, list_documents
 from app.ingest import (
+    get_seed_status,
     index_existing_chunks_to_qdrant,
     ingest_from_source,
     ingest_uploaded_file,
+    start_background_seed,
 )
 from app.retriever import hybrid_search
 from app.source_adapter import (
@@ -22,6 +24,7 @@ from app.source_adapter import (
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    start_background_seed()
     yield
 
 
@@ -39,6 +42,11 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/seed/status")
+def seed_status():
+    return get_seed_status()
 
 
 @app.get("/auth/google/status")
@@ -101,6 +109,24 @@ def get_chunks(
 @app.post("/ingest")
 def trigger_ingest(
     source: str | None = Query(default=None),
+    folder_id: str | None = Query(default=None),
+    owner: str = Query(default="default"),
+    full: bool = Query(default=False),
+):
+    try:
+        return ingest_from_source(
+            source=source,
+            folder_id=folder_id,
+            owner=owner,
+            use_saved_cursor=not full,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/sync")
+def trigger_sync(
+    source: str = Query(default="drive"),
     folder_id: str | None = Query(default=None),
     owner: str = Query(default="default"),
     full: bool = Query(default=False),
