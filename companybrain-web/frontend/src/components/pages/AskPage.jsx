@@ -1,6 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import logo from '../../assets/Logo.png'
-import { ANSWER_PIPELINE, CITATIONS, SOURCE_PILLS } from '../../data/demoData'
+import { SOURCE_PILLS } from '../../data/demoData'
+
+const STARTER_QUESTIONS = [
+  'What is the reimbursement limit for international travel?',
+  'Which vendor was rejected in Q3 2026 and why?',
+  'What is the monthly rent and security deposit in the office lease?',
+  'What is our parental leave policy in Japan?',
+]
 
 function UserIcon() {
   return (
@@ -16,26 +23,109 @@ function UserIcon() {
   )
 }
 
-export default function AskPage({ messages, onSendMessage, onOpenCitation }) {
+export default function AskPage({
+  messages,
+  asking,
+  lastMeta,
+  onSendMessage,
+  onOpenCitation,
+}) {
   const [draft, setDraft] = useState('')
+  const threadRef = useRef(null)
+
+  useEffect(() => {
+    const el = threadRef.current
+    if (el) {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [messages, asking])
 
   function handleSubmit(e) {
     e.preventDefault()
     const trimmed = draft.trim()
-    if (!trimmed) return
+    if (!trimmed || asking) return
     onSendMessage(trimmed)
     setDraft('')
   }
+
+  const latestAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant')
+  const citedDocsCount = latestAssistant?.citations
+    ? new Set(latestAssistant.citations.map((c) => c.doc_id)).size
+    : 0
+
+  const pipelineRows = lastMeta
+    ? [
+        [
+          'Retrieval',
+          `${lastMeta.vector_count ?? 0} dense + ${lastMeta.keyword_count ?? 0} keyword`,
+        ],
+        ['Fusion', lastMeta.fusion || 'RRF'],
+        [
+          'Chunks used',
+          `${lastMeta.chunks_cited ?? 0} of ${lastMeta.chunks_retrieved ?? 0}`,
+        ],
+        ['Permission', lastMeta.owner_filter || 'all'],
+        ['Model', lastMeta.model || '-'],
+        [
+          'Latency',
+          typeof lastMeta.latency_ms === 'number'
+            ? `${(lastMeta.latency_ms / 1000).toFixed(2)} s`
+            : '-',
+        ],
+      ]
+    : [
+        ['Retrieval', 'Qdrant + Postgres FTS'],
+        ['Fusion', 'RRF, top 5'],
+        ['Grounding', 'Strict context-only'],
+        ['Citations', 'Verified chunk + page'],
+        ['Provider', 'Gemini'],
+        ['Status', 'Ready'],
+      ]
 
   return (
     <div className="ask-grid">
       <div className="card chat">
         <div className="chat-head">
           <span>Conversation</span>
-          <span>3 documents in this answer</span>
+          <span>
+            {latestAssistant
+              ? `${citedDocsCount} source ${citedDocsCount === 1 ? 'document' : 'documents'} cited`
+              : 'Live RAG · Hybrid Search (RRF)'}
+          </span>
         </div>
 
-        <div className="thread">
+        <div className="thread" ref={threadRef}>
+          {messages.length === 0 && (
+            <div className="msg">
+              <div className="msg-avatar cb" aria-hidden="true">
+                <img src={logo} alt="CB" className="msg-avatar-img" />
+              </div>
+              <div className="msg-content">
+                <div className="who">CB</div>
+                <div className="bubble">
+                  <div className="msg-text">
+                    Ask a question about your indexed company documents. Answers are grounded in retrieved chunks with clickable page citations.
+                  </div>
+                  <div className="starter-prompts">
+                    {STARTER_QUESTIONS.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        className="starter-chip"
+                        disabled={asking}
+                        onClick={() => onSendMessage(q)}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {messages.map((msg) => {
             const isUser = msg.role === 'user'
             return (
@@ -54,33 +144,25 @@ export default function AskPage({ messages, onSendMessage, onOpenCitation }) {
                 <div className="msg-content">
                   <div className="who">{isUser ? 'You' : 'CB'}</div>
                   <div className="bubble">
-                    {msg.parts
-                      ? msg.parts.map((part, idx) =>
-                          part.type === 'strong' ? (
-                            <strong key={idx}>{part.value}</strong>
-                          ) : (
-                            <span key={idx}>{part.value}</span>
-                          ),
-                        )
-                      : msg.text}
+                    {msg.refused && (
+                      <div className="refused-badge">Refused · Insufficient source context</div>
+                    )}
+                    <div className="msg-text">{msg.text}</div>
 
                     {msg.citations && msg.citations.length > 0 && (
                       <div className="cites">
-                        {msg.citations.map((citeId) => {
-                          const cite = CITATIONS[citeId]
-                          return (
-                            <button
-                              key={cite.id}
-                              type="button"
-                              className="cite"
-                              onClick={() => onOpenCitation(cite.id)}
-                            >
-                              <span className="cite-num">{cite.num}</span>
-                              <span>{cite.title}</span>
-                              <span className="pg">p.{cite.page}</span>
-                            </button>
-                          )
-                        })}
+                        {msg.citations.map((cite) => (
+                          <button
+                            key={`${cite.chunk_id || cite.doc_id}-${cite.num}`}
+                            type="button"
+                            className="cite"
+                            onClick={() => onOpenCitation(cite)}
+                          >
+                            <span className="cite-num">{cite.num}</span>
+                            <span>{cite.title || cite.doc}</span>
+                            <span className="pg">p.{cite.page}</span>
+                          </button>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -88,32 +170,50 @@ export default function AskPage({ messages, onSendMessage, onOpenCitation }) {
               </div>
             )
           })}
+
+          {asking && (
+            <div className="msg">
+              <div className="msg-avatar cb" aria-hidden="true">
+                <img src={logo} alt="CB" className="msg-avatar-img" />
+              </div>
+              <div className="msg-content">
+                <div className="who">CB</div>
+                <div className="bubble typing-bubble">
+                  Searching chunks and generating cited answer...
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="hint">
-          Press <kbd className="kbd">Enter</kbd> to send. Citations open the
-          source page with a highlighted box.
+          Press <kbd className="kbd">Enter</kbd> to send. Click any citation chip to inspect the exact source page and passage.
         </div>
 
         <form className="composer" onSubmit={handleSubmit}>
           <input
             type="text"
             aria-label="Question"
-            placeholder="Ask about policies, budgets, or project notes..."
+            placeholder="Ask about policies, budgets, leases, or project notes..."
             value={draft}
+            disabled={asking}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <button type="submit" className="btn">
-            Send
+          <button type="submit" className="btn" disabled={asking || !draft.trim()}>
+            {asking ? 'Asking...' : 'Send'}
           </button>
         </form>
       </div>
 
       <aside className="card pad side-card">
         <h3>How this answer was made</h3>
-        <p>Short version for the walkthrough.</p>
+        <p>
+          {lastMeta
+            ? 'Live retrieval and generation metadata.'
+            : 'Pipeline details update after your first question.'}
+        </p>
         <ul className="mini-list">
-          {ANSWER_PIPELINE.map(([label, value]) => (
+          {pipelineRows.map(([label, value]) => (
             <li key={label}>
               <span>{label}</span>
               <span>{value}</span>

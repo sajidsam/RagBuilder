@@ -1344,3 +1344,119 @@ tbody tr:hover {
   color: var(--muted);
   padding: 24px;
 }
+
+.msg-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.typing-bubble {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.refused-badge {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid #efd9a8;
+}
+
+.starter-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.starter-chip {
+  border: 1px solid #c9d8e6;
+  background: #f5f9fd;
+  color: #1c3f5d;
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12px;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.starter-chip:hover:not(:disabled) {
+  background: #eaf3fb;
+  border-color: #8fb4d2;
+}
+
+.starter-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.page-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.page-loading {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 16px 0;
+}
+
+.page-chunks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.page-chunk {
+  border: 1px solid #e1e6ed;
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: #fafbfd;
+}
+
+.page-chunk.cited {
+  border: 2px solid #d99b16;
+  background: rgba(255, 224, 130, 0.22);
+  box-shadow: 0 2px 10px rgba(217, 155, 22, 0.14);
+}
+
+.page-chunk-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #4c5866;
+}
+
+.cited-tag {
+  background: #d99b16;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.page-chunk-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #1f2730;
+}

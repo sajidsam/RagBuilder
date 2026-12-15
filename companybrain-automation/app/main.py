@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 
 from app.db import get_document_chunks, init_db, keyword_search, list_documents
 from app.ingest import (
@@ -12,6 +13,7 @@ from app.ingest import (
     ingest_uploaded_file,
     start_background_seed,
 )
+from app.qa import answer_question
 from app.retriever import hybrid_search
 from app.source_adapter import (
     build_oauth_client_config,
@@ -29,6 +31,14 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=1)
+    limit: int = Field(default=5, ge=1, le=20)
+    owner: str | None = None
+    mime: str | None = None
+    folder: str | None = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -161,6 +171,44 @@ async def upload_documents(
             )
         )
     return {"results": results}
+
+
+@app.post("/ask")
+def ask_post(payload: AskRequest):
+    try:
+        return answer_question(
+            question=payload.question,
+            limit=payload.limit,
+            owner=payload.owner,
+            mime=payload.mime,
+            folder=payload.folder,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/ask")
+def ask_get(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(default=5, ge=1, le=20),
+    owner: str | None = Query(default=None),
+    mime: str | None = Query(default=None),
+    folder: str | None = Query(default=None),
+):
+    try:
+        return answer_question(
+            question=q,
+            limit=limit,
+            owner=owner,
+            mime=mime,
+            folder=folder,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.get("/search")

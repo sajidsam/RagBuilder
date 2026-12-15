@@ -25,8 +25,11 @@ export async function fetchDocuments({ sourceType } = {}) {
   return requestJson(`/documents${qs ? `?${qs}` : ''}`)
 }
 
-export async function fetchDocumentChunks(sourceId) {
+export async function fetchDocumentChunks(sourceId, page) {
   const params = new URLSearchParams({ source_id: sourceId })
+  if (page !== undefined && page !== null) {
+    params.set('page', String(page))
+  }
   return requestJson(`/chunks?${params.toString()}`)
 }
 
@@ -57,6 +60,20 @@ export async function searchHybrid(query, { limit = 10, folder } = {}) {
     params.set('folder', folder)
   }
   return requestJson(`/search?${params.toString()}`)
+}
+
+export async function askQuestion({ question, limit = 5, owner, mime, folder } = {}) {
+  return requestJson('/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      question,
+      limit,
+      ...(owner ? { owner } : {}),
+      ...(mime ? { mime } : {}),
+      ...(folder ? { folder } : {}),
+    }),
+  })
 }
 
 export async function fetchGoogleAuthStatus() {

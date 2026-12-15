@@ -7,15 +7,16 @@ import DocumentsPage from './components/pages/DocumentsPage'
 import LoginPage from './components/pages/LoginPage'
 import OpsPage from './components/pages/OpsPage'
 import UploadPage from './components/pages/UploadPage'
-import { CITATIONS, INITIAL_MESSAGES } from './data/demoData'
 import { useSpaRouter } from './hooks/useSpaRouter'
 import { useToast } from './hooks/useToast'
-import { buildDemoReply } from './utils/demoResponder'
+import { askQuestion } from './utils/api'
 
 export default function App() {
   const [signedIn, setSignedIn] = useState(false)
-  const [messages, setMessages] = useState(INITIAL_MESSAGES)
-  const [activeCitationId, setActiveCitationId] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [asking, setAsking] = useState(false)
+  const [lastMeta, setLastMeta] = useState(null)
+  const [activeCitation, setActiveCitation] = useState(null)
 
   const { activeView, navigateToView, navigateToLogin } = useSpaRouter(signedIn)
   const { toast, showToast } = useToast()
@@ -23,7 +24,7 @@ export default function App() {
   useEffect(() => {
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
-        setActiveCitationId(null)
+        setActiveCitation(null)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -44,15 +45,48 @@ export default function App() {
 
   function handleResetDemo() {
     setSignedIn(false)
-    setMessages(INITIAL_MESSAGES)
-    setActiveCitationId(null)
+    setMessages([])
+    setLastMeta(null)
+    setActiveCitation(null)
     navigateToLogin()
-    showToast('Demo reset')
+    showToast('Session reset')
   }
 
-  function handleSendMessage(question) {
+  async function handleSendMessage(question) {
     const userMsg = { id: `u-${Date.now()}`, role: 'user', text: question }
-    setMessages((prev) => [...prev, userMsg, buildDemoReply(question)])
+    setMessages((prev) => [...prev, userMsg])
+    setAsking(true)
+
+    try {
+      const data = await askQuestion({ question, limit: 5 })
+      const assistantMsg = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        text: data.answer,
+        refused: Boolean(data.refused),
+        citations: data.citations || [],
+        meta: data.meta || null,
+      }
+      setMessages((prev) => [...prev, assistantMsg])
+      if (data.meta) {
+        setLastMeta(data.meta)
+      }
+    } catch (err) {
+      const errText = err.message || 'Failed to get answer from /ask'
+      showToast(errText)
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: 'assistant',
+          text: `Error: ${errText}`,
+          refused: false,
+          citations: [],
+        },
+      ])
+    } finally {
+      setAsking(false)
+    }
   }
 
   function renderPage() {
@@ -68,8 +102,10 @@ export default function App() {
         return (
           <AskPage
             messages={messages}
+            asking={asking}
+            lastMeta={lastMeta}
             onSendMessage={handleSendMessage}
-            onOpenCitation={setActiveCitationId}
+            onOpenCitation={setActiveCitation}
           />
         )
     }
@@ -93,8 +129,8 @@ export default function App() {
       )}
 
       <CitationModal
-        citation={activeCitationId ? CITATIONS[activeCitationId] : null}
-        onClose={() => setActiveCitationId(null)}
+        citation={activeCitation}
+        onClose={() => setActiveCitation(null)}
       />
 
       <Toast message={toast.message} visible={toast.visible} />

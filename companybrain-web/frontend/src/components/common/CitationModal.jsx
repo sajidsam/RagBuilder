@@ -1,35 +1,52 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { fetchDocumentChunks } from '../../utils/api'
 
 export default function CitationModal({ citation, onClose }) {
-  const pageRef = useRef(null)
-  const rowRef = useRef(null)
-  const [boxStyle, setBoxStyle] = useState(null)
+  const [loaded, setLoaded] = useState({ key: '', chunks: [] })
+  const currentKey = citation?.doc_id
+    ? `${citation.doc_id}:${citation.page ?? ''}`
+    : ''
 
-  useLayoutEffect(() => {
-    if (!citation) return
+  useEffect(() => {
+    if (!currentKey || !citation?.doc_id) return undefined
 
-    function measure() {
-      const pageEl = pageRef.current
-      const rowEl = rowRef.current
-      if (!pageEl || !rowEl) return
-
-      const pageRect = pageEl.getBoundingClientRect()
-      const rowRect = rowEl.getBoundingClientRect()
-
-      setBoxStyle({
-        top: rowRect.top - pageRect.top - 2,
-        left: rowRect.left - pageRect.left - 3,
-        width: rowRect.width + 6,
-        height: rowRect.height + 4,
+    let active = true
+    fetchDocumentChunks(citation.doc_id, citation.page)
+      .then((data) => {
+        if (!active) return
+        setLoaded({ key: currentKey, chunks: data.chunks || [] })
       })
-    }
+      .catch(() => {
+        if (!active) return
+        setLoaded({ key: currentKey, chunks: [] })
+      })
 
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [citation])
+    return () => {
+      active = false
+    }
+  }, [currentKey, citation])
 
   if (!citation) return null
+
+  const loading = Boolean(currentKey) && loaded.key !== currentKey
+  const pageChunks = loaded.key === currentKey ? loaded.chunks : []
+
+  const headingsText = Array.isArray(citation.headings) && citation.headings.length > 0
+    ? citation.headings.join(' > ')
+    : null
+
+  const chunksToRender =
+    pageChunks.length > 0
+      ? pageChunks
+      : [
+          {
+            chunk_id: citation.chunk_id || 'cited',
+            chunk_index: 0,
+            page: citation.page,
+            headings: citation.headings || [],
+            text: citation.snippet,
+          },
+        ]
 
   return (
     <div
@@ -46,10 +63,10 @@ export default function CitationModal({ citation, onClose }) {
         <div className="modal-head">
           <div>
             <div id="citeModalTitle" className="t">
-              {citation.title}
+              {citation.title || citation.doc}
             </div>
             <div className="s">
-              Page {citation.page} · highlighted text is the cited passage
+              Page {citation.page} · {citation.doc}
             </div>
           </div>
 
@@ -59,45 +76,51 @@ export default function CitationModal({ citation, onClose }) {
         </div>
 
         <div className="modal-body">
-          <div id="pageMock" className="page" ref={pageRef}>
-            <h4>Travel and Expense Policy</h4>
-            <p className="doc-meta">NORTHWIND LABS · FINANCE · VERSION 3.1</p>
+          <div id="pageMock" className="page">
+            <div className="page-head-row">
+              <div>
+                <h4>{citation.title || citation.doc}</h4>
+                <p className="doc-meta">
+                  {(citation.source_type || 'document').toUpperCase()} · PAGE {citation.page}
+                  {citation.owner ? ` · OWNER: ${citation.owner}` : ''}
+                </p>
+              </div>
+              {citation.source_type && (
+                <span className={`pill ${citation.source_type}`}>
+                  {citation.source_type}
+                </span>
+              )}
+            </div>
 
-            <h5>4. International travel</h5>
-            <div className="sk w85" />
-            <div className="sk w90" />
-            <div className="sk w70" />
+            {headingsText && <h5>{headingsText}</h5>}
 
-            <table id="pageTable" className="page-table">
-              <thead>
-                <tr>
-                  <th>Region</th>
-                  <th>Limit per trip</th>
-                  <th>Approval</th>
-                </tr>
-              </thead>
-              <tbody>
-                {citation.rows.map((cells, idx) => {
-                  const isCited = idx === citation.highlightedRowIndex
+            {loading ? (
+              <div className="page-loading">Loading page chunks...</div>
+            ) : (
+              <div className="page-chunks">
+                {chunksToRender.map((ch) => {
+                  const isCited =
+                    ch.chunk_id === citation.chunk_id ||
+                    (pageChunks.length === 0 && ch.text === citation.snippet)
+                  const chunkHeading =
+                    Array.isArray(ch.headings) && ch.headings.length > 0
+                      ? ch.headings.join(' > ')
+                      : ''
                   return (
-                    <tr key={cells[0]} ref={isCited ? rowRef : null}>
-                      <td>{cells[0]}</td>
-                      <td>{cells[1]}</td>
-                      <td>{cells[2]}</td>
-                    </tr>
+                    <div
+                      key={ch.chunk_id}
+                      className={`page-chunk${isCited ? ' cited' : ''}`}
+                    >
+                      <div className="page-chunk-bar">
+                        <span>
+                          {chunkHeading || `Chunk #${(ch.chunk_index ?? 0) + 1}`}
+                        </span>
+                        {isCited && <span className="cited-tag">Cited passage</span>}
+                      </div>
+                      <pre className="page-chunk-text">{ch.text}</pre>
+                    </div>
                   )
                 })}
-              </tbody>
-            </table>
-
-            <h5>4.2 Receipts</h5>
-            <div className="sk w90" />
-            <div className="sk w78" />
-            <div className="sk w70" />
-
-            {boxStyle && (
-              <div className="bbox" style={boxStyle} aria-hidden="true">
-                <span className="tag">Cited</span>
               </div>
             )}
           </div>
@@ -105,7 +128,10 @@ export default function CitationModal({ citation, onClose }) {
 
         <div className="modal-foot">
           <span>
-            doc_id: {citation.docId} · chunk {citation.chunk} · bbox from Docling
+            source_id: {citation.doc_id} · chunk: {citation.chunk_id}
+            {typeof citation.score === 'number'
+              ? ` · RRF score ${citation.score.toFixed(4)}`
+              : ''}
           </span>
           <span>Press Esc to close</span>
         </div>
