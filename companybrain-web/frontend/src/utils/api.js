@@ -51,6 +51,14 @@ export async function searchKeyword(query, limit = 10) {
   return requestJson(`/search/keyword?${params.toString()}`)
 }
 
+export async function searchHybrid(query, { limit = 10, folder } = {}) {
+  const params = new URLSearchParams({ q: query, limit: String(limit) })
+  if (folder) {
+    params.set('folder', folder)
+  }
+  return requestJson(`/search?${params.toString()}`)
+}
+
 export async function fetchGoogleAuthStatus() {
   return requestJson('/auth/google/status')
 }

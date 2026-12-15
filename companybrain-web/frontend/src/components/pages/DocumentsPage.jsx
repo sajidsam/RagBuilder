@@ -6,6 +6,7 @@ import {
   fetchGoogleAuthStatus,
   fetchSeedStatus,
   getGoogleLoginUrl,
+  searchHybrid,
   searchKeyword,
   triggerIngest,
 } from '../../utils/api'
@@ -45,10 +46,12 @@ export default function DocumentsPage({ onNotify }) {
   const [chunksLoading, setChunksLoading] = useState(false)
   const [chunksError, setChunksError] = useState('')
 
-  const [kwQuery, setKwQuery] = useState('')
-  const [kwResults, setKwResults] = useState([])
-  const [kwLoading, setKwLoading] = useState(false)
-  const [kwError, setKwError] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchType, setSearchType] = useState('hybrid')
+  const [searchResults, setSearchResults] = useState([])
+  const [searchMeta, setSearchMeta] = useState(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
   const [seedState, setSeedState] = useState('idle')
 
   const loadDocuments = useCallback(async () => {
@@ -137,19 +140,31 @@ export default function DocumentsPage({ onNotify }) {
     }
   }
 
-  async function handleKeywordSearch(e) {
-    e.preventDefault()
-    const trimmed = kwQuery.trim()
+  async function runChunkSearch(e, overrideType) {
+    if (e) e.preventDefault()
+    const trimmed = searchQuery.trim()
     if (!trimmed) return
-    setKwLoading(true)
-    setKwError('')
+    const activeType = overrideType || searchType
+    setSearchLoading(true)
+    setSearchError('')
     try {
-      const data = await searchKeyword(trimmed, 15)
-      setKwResults(data.results || [])
+      if (activeType === 'keyword') {
+        const data = await searchKeyword(trimmed, 10)
+        setSearchResults(data.results || [])
+        setSearchMeta({ type: 'keyword', count: (data.results || []).length })
+      } else {
+        const data = await searchHybrid(trimmed, { limit: 10 })
+        setSearchResults(data.results || [])
+        setSearchMeta({
+          type: 'hybrid',
+          vectorCount: data.vector_count ?? 0,
+          keywordCount: data.keyword_count ?? 0,
+        })
+      }
     } catch (err) {
-      setKwError(err.message || 'Keyword search failed')
+      setSearchError(err.message || 'Search failed')
     } finally {
-      setKwLoading(false)
+      setSearchLoading(false)
     }
   }
 
@@ -184,7 +199,7 @@ export default function DocumentsPage({ onNotify }) {
               className={`btn sm ${mode === 'search' ? '' : 'secondary'}`}
               onClick={() => setMode('search')}
             >
-              Keyword Search (Postgres FTS)
+              Hybrid Search (RRF)
             </button>
           </div>
 
@@ -307,35 +322,92 @@ export default function DocumentsPage({ onNotify }) {
           </>
         ) : (
           <div>
-            <form className="toolbar" onSubmit={handleKeywordSearch}>
+            <form className="toolbar" onSubmit={runChunkSearch}>
               <div className="search" style={{ flex: 1 }}>
                 <input
                   type="search"
                   style={{ width: '100%' }}
-                  placeholder="Search chunks via PostgreSQL Full-Text Search (e.g. travel reimbursement, budget)"
-                  value={kwQuery}
-                  onChange={(e) => setKwQuery(e.target.value)}
+                  placeholder="Search chunks (e.g. international travel reimbursement, Q3 budget, vacaciones)"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
-              <button type="submit" className="btn sm" disabled={kwLoading}>
-                {kwLoading ? 'Searching...' : 'Search Chunks'}
-              </button>
+
+              <div className="pill-row">
+                <button
+                  type="button"
+                  className={`pill ${searchType === 'hybrid' ? 'ready' : ''}`}
+                  onClick={() => {
+                    setSearchType('hybrid')
+                    if (searchQuery.trim()) runChunkSearch(null, 'hybrid')
+                  }}
+                >
+                  Hybrid (RRF)
+                </button>
+                <button
+                  type="button"
+                  className={`pill ${searchType === 'keyword' ? 'ready' : ''}`}
+                  onClick={() => {
+                    setSearchType('keyword')
+                    if (searchQuery.trim()) runChunkSearch(null, 'keyword')
+                  }}
+                >
+                  Keyword only
+                </button>
+                <button type="submit" className="btn sm" disabled={searchLoading}>
+                  {searchLoading ? 'Searching...' : 'Search'}
+                </button>
+              </div>
             </form>
 
-            {kwError && <div className="banner-err">{kwError}</div>}
-
-            {!kwLoading && kwResults.length === 0 && kwQuery.trim() && !kwError && (
-              <div className="chunk-empty">No matching chunks found.</div>
+            {searchMeta && !searchLoading && (
+              <div className="pill-row" style={{ marginBottom: '12px' }}>
+                {searchMeta.type === 'hybrid' ? (
+                  <>
+                    <span className="pill ready">
+                      RRF merged ({searchResults.length})
+                    </span>
+                    <span className="pill drive">
+                      Vector hits: {searchMeta.vectorCount}
+                    </span>
+                    <span className="pill fixture">
+                      Keyword hits: {searchMeta.keywordCount}
+                    </span>
+                  </>
+                ) : (
+                  <span className="pill fixture">
+                    Postgres FTS results: {searchMeta.count}
+                  </span>
+                )}
+              </div>
             )}
 
+            {searchError && <div className="banner-err">{searchError}</div>}
+
+            {!searchLoading &&
+              searchResults.length === 0 &&
+              searchQuery.trim() &&
+              !searchError && (
+                <div className="chunk-empty">No matching chunks found.</div>
+              )}
+
             <div className="chunk-list">
-              {kwResults.map((item) => (
+              {searchResults.map((item) => (
                 <article key={item.chunk_id} className="chunk-item">
                   <div className="chunk-meta">
                     <div className="pill-row">
                       <span className="pill ready">
-                        Score {Number(item.score || 0).toFixed(4)}
+                        {searchType === 'hybrid' ? 'RRF' : 'Score'}{' '}
+                        {Number(item.score || 0).toFixed(4)}
                       </span>
+                      {item.vector_rank != null && (
+                        <span className="pill drive">Vec #{item.vector_rank}</span>
+                      )}
+                      {item.keyword_rank != null && (
+                        <span className="pill fixture">
+                          KW #{item.keyword_rank}
+                        </span>
+                      )}
                       <span className={`pill ${item.source_type}`}>
                         {item.source_type}
                       </span>

@@ -1,5 +1,20 @@
 import { useState } from 'react'
+import logo from '../../assets/Logo.png'
 import { ANSWER_PIPELINE, CITATIONS, SOURCE_PILLS } from '../../data/demoData'
+
+function UserIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 12a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5ZM4.5 20.25c0-3.45 3.36-5.75 7.5-5.75s7.5 2.3 7.5 5.75"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
 
 export default function AskPage({ messages, onSendMessage, onOpenCitation }) {
   const [draft, setDraft] = useState('')
@@ -21,47 +36,58 @@ export default function AskPage({ messages, onSendMessage, onOpenCitation }) {
         </div>
 
         <div className="thread">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`msg${msg.role === 'user' ? ' user' : ''}`}
-            >
-              <div className="who">
-                {msg.role === 'user' ? 'You' : 'Company brain'}
-              </div>
-              <div className="bubble">
-                {msg.parts
-                  ? msg.parts.map((part, idx) =>
-                      part.type === 'strong' ? (
-                        <strong key={idx}>{part.value}</strong>
-                      ) : (
-                        <span key={idx}>{part.value}</span>
-                      ),
-                    )
-                  : msg.text}
+          {messages.map((msg) => {
+            const isUser = msg.role === 'user'
+            return (
+              <div
+                key={msg.id}
+                className={`msg${isUser ? ' user' : ''}`}
+              >
+                <div className={`msg-avatar${isUser ? ' user' : ' cb'}`} aria-hidden="true">
+                  {isUser ? (
+                    <UserIcon />
+                  ) : (
+                    <img src={logo} alt="CB" className="msg-avatar-img" />
+                  )}
+                </div>
 
-                {msg.citations && msg.citations.length > 0 && (
-                  <div className="cites">
-                    {msg.citations.map((citeId) => {
-                      const cite = CITATIONS[citeId]
-                      return (
-                        <button
-                          key={cite.id}
-                          type="button"
-                          className="cite"
-                          onClick={() => onOpenCitation(cite.id)}
-                        >
-                          <span className="cite-num">{cite.num}</span>
-                          <span>{cite.title}</span>
-                          <span className="pg">p.{cite.page}</span>
-                        </button>
-                      )
-                    })}
+                <div className="msg-content">
+                  <div className="who">{isUser ? 'You' : 'CB'}</div>
+                  <div className="bubble">
+                    {msg.parts
+                      ? msg.parts.map((part, idx) =>
+                          part.type === 'strong' ? (
+                            <strong key={idx}>{part.value}</strong>
+                          ) : (
+                            <span key={idx}>{part.value}</span>
+                          ),
+                        )
+                      : msg.text}
+
+                    {msg.citations && msg.citations.length > 0 && (
+                      <div className="cites">
+                        {msg.citations.map((citeId) => {
+                          const cite = CITATIONS[citeId]
+                          return (
+                            <button
+                              key={cite.id}
+                              type="button"
+                              className="cite"
+                              onClick={() => onOpenCitation(cite.id)}
+                            >
+                              <span className="cite-num">{cite.num}</span>
+                              <span>{cite.title}</span>
+                              <span className="pg">p.{cite.page}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <div className="hint">
