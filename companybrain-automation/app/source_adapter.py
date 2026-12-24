@@ -66,6 +66,23 @@ SUPPORTED_EXTENSIONS = {
     ".webp",
 }
 
+_EXTENSION_MIME_MAP: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".md": "text/markdown",
+    ".txt": "text/plain",
+    ".html": "text/html",
+    ".csv": "text/csv",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".tiff": "image/tiff",
+    ".bmp": "image/bmp",
+    ".webp": "image/webp",
+}
+
 GOOGLE_FOLDER_MIME = "application/vnd.google-apps.folder"
 GOOGLE_EXPORT_MIME_MAP: dict[str, tuple[str, str]] = {
     "application/vnd.google-apps.document": (
@@ -238,7 +255,11 @@ class LocalFolderAdapter(SourceAdapter):
     def _to_source_document(self, file_path: Path) -> SourceDocument:
         rel_path = file_path.relative_to(self.root_dir).as_posix()
         stat = file_path.stat()
-        mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        mime = (
+            mimetypes.guess_type(file_path.name)[0]
+            or _EXTENSION_MIME_MAP.get(file_path.suffix.lower())
+            or "application/octet-stream"
+        )
         return SourceDocument(
             source_id=f"fixture:{rel_path}",
             drive_file_id=None,

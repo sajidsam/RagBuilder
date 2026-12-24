@@ -71,7 +71,10 @@ def ingest_from_source(
     embed_enabled = has_embedding_api_key()
     vectors_written = 0
     for doc_info in docs:
-        doc_chunks = chunks_by_source.get(doc_info["source_id"], [])
+        source_id = doc_info["source_id"]
+        doc_chunks = chunks_by_source.get(source_id, [])
+        if source_id in existing:
+            delete_vectors_by_source_ids([source_id])
         if doc_chunks and embed_enabled:
             vectors_written += index_chunks_to_qdrant(doc_chunks)
         upsert_document_and_chunks(doc_info, doc_chunks)
