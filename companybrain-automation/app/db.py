@@ -69,6 +69,24 @@ def init_db() -> None:
         " created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"
         " PRIMARY KEY (content_hash, model_name)"
         ");"
+        "CREATE TABLE IF NOT EXISTS users ("
+        " user_id TEXT PRIMARY KEY,"
+        " email TEXT UNIQUE NOT NULL,"
+        " name TEXT NOT NULL DEFAULT '',"
+        " password_hash TEXT,"
+        " auth_provider TEXT NOT NULL CHECK (auth_provider IN ('local', 'google', 'both')),"
+        " google_sub TEXT UNIQUE,"
+        " created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"
+        " updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+        ");"
+        "CREATE TABLE IF NOT EXISTS sessions ("
+        " token_hash TEXT PRIMARY KEY,"
+        " user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,"
+        " expires_at TIMESTAMPTZ NOT NULL,"
+        " created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id);"
+        "CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at);"
     )
     with get_connection() as conn:
         with conn.transaction():
@@ -92,16 +110,22 @@ def get_existing_checksums(source_type: str | None = None) -> dict[str, str]:
     return {row["source_id"]: row["checksum"] for row in rows}
 
 
-def get_document_by_checksum(checksum: str) -> dict | None:
+def get_document_by_checksum(checksum: str, owner: str | None = None) -> dict | None:
+    conditions = ["checksum = %s"]
+    params: list = [checksum]
+    if owner:
+        conditions.append("(owner = %s OR %s = ANY(acl))")
+        params.extend([owner, owner])
+    where_clause = " AND ".join(conditions)
     query = (
         "SELECT source_id, drive_file_id, source_type, revision, path, mime,"
         " owner, acl, pages, checksum, created_at, updated_at"
         " FROM documents"
-        " WHERE checksum = %s"
+        f" WHERE {where_clause}"
         " LIMIT 1"
     )
     with get_connection() as conn:
-        return conn.execute(query, (checksum,)).fetchone()
+        return conn.execute(query, tuple(params)).fetchone()
 
 
 def upsert_document_and_chunks(doc_info: dict, chunks: list[dict]) -> None:
@@ -155,11 +179,15 @@ def delete_documents(source_ids: list[str]) -> int:
 def list_documents(
     owner: str | None = None,
     source_type: str | None = None,
+    include_fixture: bool = False,
 ) -> list[dict]:
     conditions: list[str] = []
     params: list = []
     if owner:
-        conditions.append("(d.owner = %s OR %s = ANY(d.acl))")
+        if include_fixture:
+            conditions.append("(d.owner = %s OR %s = ANY(d.acl) OR d.source_type = 'fixture')")
+        else:
+            conditions.append("(d.owner = %s OR %s = ANY(d.acl))")
         params.extend([owner, owner])
     if source_type:
         conditions.append("d.source_type = %s")
@@ -178,6 +206,29 @@ def list_documents(
     )
     with get_connection() as conn:
         return conn.execute(query, tuple(params)).fetchall()
+
+
+def is_document_accessible(
+    source_id: str,
+    owner: str,
+    include_fixture: bool = True,
+) -> bool:
+    if include_fixture:
+        sql = (
+            "SELECT 1 FROM documents"
+            " WHERE source_id = %s"
+            " AND (owner = %s OR %s = ANY(acl) OR source_type = 'fixture')"
+            " LIMIT 1"
+        )
+    else:
+        sql = (
+            "SELECT 1 FROM documents"
+            " WHERE source_id = %s"
+            " AND (owner = %s OR %s = ANY(acl))"
+            " LIMIT 1"
+        )
+    with get_connection() as conn:
+        return conn.execute(sql, (source_id, owner, owner)).fetchone() is not None
 
 
 def get_document_chunks(source_id: str, page: int | None = None) -> list[dict]:
@@ -203,6 +254,7 @@ def keyword_search(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    include_fixture: bool = False,
 ) -> list[dict]:
     cleaned = query.strip()
     if not cleaned:
@@ -211,7 +263,10 @@ def keyword_search(
     conditions = ["c.search_vector @@ q"]
     params: list = [cleaned]
     if owner:
-        conditions.append("(d.owner = %s OR %s = ANY(d.acl))")
+        if include_fixture:
+            conditions.append("(d.owner = %s OR %s = ANY(d.acl) OR d.source_type = 'fixture')")
+        else:
+            conditions.append("(d.owner = %s OR %s = ANY(d.acl))")
         params.extend([owner, owner])
     if mime:
         conditions.append("d.mime = %s")
@@ -310,3 +365,108 @@ def get_all_chunks_for_indexing() -> list[dict]:
     )
     with get_connection() as conn:
         return conn.execute(sql).fetchall()
+
+
+def get_user_by_email(email: str, include_password: bool = False) -> dict | None:
+    cols = "user_id, email, name, auth_provider, google_sub, created_at, updated_at"
+    if include_password:
+        cols += ", password_hash"
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {cols} FROM users WHERE email = %s LIMIT 1",
+            (email,),
+        ).fetchone()
+
+
+def get_user_by_google_sub(google_sub: str) -> dict | None:
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT user_id, email, name, auth_provider, google_sub, created_at, updated_at"
+            " FROM users WHERE google_sub = %s LIMIT 1",
+            (google_sub,),
+        ).fetchone()
+
+
+def create_user(
+    user_id: str,
+    email: str,
+    name: str,
+    password_hash: str | None,
+    auth_provider: str = "local",
+    google_sub: str | None = None,
+) -> dict:
+    sql = (
+        "INSERT INTO users (user_id, email, name, password_hash, auth_provider, google_sub)"
+        " VALUES (%s, %s, %s, %s, %s, %s)"
+        " RETURNING user_id, email, name, auth_provider, google_sub, created_at, updated_at"
+    )
+    with get_connection() as conn:
+        with conn.transaction():
+            return conn.execute(
+                sql,
+                (user_id, email, name, password_hash, auth_provider, google_sub),
+            ).fetchone()
+
+
+def upsert_google_user(
+    user_id: str,
+    email: str,
+    name: str,
+    google_sub: str,
+) -> dict:
+    existing_sub = get_user_by_google_sub(google_sub)
+    if existing_sub:
+        return existing_sub
+
+    existing_email = get_user_by_email(email)
+    if existing_email:
+        new_provider = "both" if existing_email["auth_provider"] == "local" else existing_email["auth_provider"]
+        sql = (
+            "UPDATE users SET google_sub = %s, auth_provider = %s,"
+            " name = CASE WHEN name = '' THEN %s ELSE name END, updated_at = NOW()"
+            " WHERE user_id = %s"
+            " RETURNING user_id, email, name, auth_provider, google_sub, created_at, updated_at"
+        )
+        with get_connection() as conn:
+            with conn.transaction():
+                return conn.execute(
+                    sql,
+                    (google_sub, new_provider, name, existing_email["user_id"]),
+                ).fetchone()
+
+    return create_user(
+        user_id=user_id,
+        email=email,
+        name=name,
+        password_hash=None,
+        auth_provider="google",
+        google_sub=google_sub,
+    )
+
+
+def create_session(token_hash: str, user_id: str, expires_at) -> None:
+    with get_connection() as conn:
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (%s, %s, %s)",
+                (token_hash, user_id, expires_at),
+            )
+
+
+def get_user_by_session_token_hash(token_hash: str) -> dict | None:
+    sql = (
+        "SELECT u.user_id, u.email, u.name, u.auth_provider, u.google_sub,"
+        " u.created_at, u.updated_at"
+        " FROM sessions s"
+        " JOIN users u ON u.user_id = s.user_id"
+        " WHERE s.token_hash = %s AND s.expires_at > NOW()"
+        " LIMIT 1"
+    )
+    with get_connection() as conn:
+        return conn.execute(sql, (token_hash,)).fetchone()
+
+
+def delete_session(token_hash: str) -> None:
+    with get_connection() as conn:
+        with conn.transaction():
+            conn.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash,))

@@ -209,18 +209,20 @@ def _build_qdrant_filter(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    include_fixture: bool = False,
 ) -> Filter | None:
     must_conditions: list = []
 
     if owner:
-        must_conditions.append(
-            Filter(
-                should=[
-                    FieldCondition(key="metadata.owner", match=MatchValue(value=owner)),
-                    FieldCondition(key="metadata.acl", match=MatchValue(value=owner)),
-                ]
+        should_conditions = [
+            FieldCondition(key="metadata.owner", match=MatchValue(value=owner)),
+            FieldCondition(key="metadata.acl", match=MatchValue(value=owner)),
+        ]
+        if include_fixture:
+            should_conditions.append(
+                FieldCondition(key="metadata.source_type", match=MatchValue(value="fixture"))
             )
-        )
+        must_conditions.append(Filter(should=should_conditions))
     if mime:
         must_conditions.append(
             FieldCondition(key="metadata.mime", match=MatchValue(value=mime))
@@ -243,6 +245,7 @@ def vector_search(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    include_fixture: bool = False,
 ) -> list[dict]:
     cleaned = query.strip()
     if not cleaned:
@@ -263,7 +266,12 @@ def vector_search(
         distance=Distance.COSINE,
     )
 
-    qdrant_filter = _build_qdrant_filter(owner=owner, mime=mime, folder=folder)
+    qdrant_filter = _build_qdrant_filter(
+        owner=owner,
+        mime=mime,
+        folder=folder,
+        include_fixture=include_fixture,
+    )
     fetch_k = limit * 3 if folder else limit
     pairs = vector_store.similarity_search_with_score_by_vector(
         embedding=query_vector,

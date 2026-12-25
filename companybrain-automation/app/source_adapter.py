@@ -14,6 +14,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow, InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
+import httpx
 
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
@@ -47,6 +48,11 @@ DEFAULT_REDIRECT_URI = "http://localhost:8000/auth/google/callback"
 DRIVE_SCOPES = [
     "https://www.googleapis.com/auth/drive.readonly",
     "https://www.googleapis.com/auth/drive.metadata.readonly",
+]
+LOGIN_SCOPES = [
+    "openid",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/userinfo.profile",
 ]
 
 SUPPORTED_EXTENSIONS = {
@@ -99,7 +105,7 @@ GOOGLE_EXPORT_MIME_MAP: dict[str, tuple[str, str]] = {
     ),
 }
 
-_pending_oauth_flows: dict[str, Flow] = {}
+_pending_oauth_flows: dict[str, dict] = {}
 
 
 def _resolve_token_file() -> Path:
@@ -146,15 +152,19 @@ def build_oauth_client_config() -> dict | None:
     }
 
 
-def _create_oauth_flow(redirect_uri: str | None = None) -> Flow:
+def _create_oauth_flow(
+    redirect_uri: str | None = None,
+    scopes: list[str] | None = None,
+) -> Flow:
     resolved_redirect = redirect_uri or _resolve_redirect_uri()
+    selected_scopes = scopes or DRIVE_SCOPES
     creds_file = _resolve_credentials_file()
     if creds_file and creds_file.exists():
         raw = json.loads(creds_file.read_text(encoding="utf-8"))
         if raw.get("type") != "service_account":
             return Flow.from_client_secrets_file(
                 str(creds_file),
-                scopes=DRIVE_SCOPES,
+                scopes=selected_scopes,
                 redirect_uri=resolved_redirect,
             )
 
@@ -166,7 +176,7 @@ def _create_oauth_flow(redirect_uri: str | None = None) -> Flow:
         )
     return Flow.from_client_config(
         client_config,
-        scopes=DRIVE_SCOPES,
+        scopes=selected_scopes,
         redirect_uri=resolved_redirect,
     )
 
@@ -178,23 +188,61 @@ def save_credentials_token(creds: Credentials, token_file: Path | None = None) -
     return target
 
 
-def start_drive_oauth(redirect_uri: str | None = None) -> tuple[str, str]:
-    flow = _create_oauth_flow(redirect_uri=redirect_uri)
-    auth_url, state = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent",
-    )
-    _pending_oauth_flows[state] = flow
+def start_drive_oauth(
+    redirect_uri: str | None = None,
+    intent: str = "drive",
+    return_to: str | None = None,
+) -> tuple[str, str]:
+    normalized_intent = "login" if intent == "login" else "drive"
+    scopes = LOGIN_SCOPES if normalized_intent == "login" else DRIVE_SCOPES
+    flow = _create_oauth_flow(redirect_uri=redirect_uri, scopes=scopes)
+    kwargs = {
+        "include_granted_scopes": "true",
+    }
+    if normalized_intent == "drive":
+        kwargs["access_type"] = "offline"
+        kwargs["prompt"] = "consent"
+    else:
+        kwargs["prompt"] = "select_account"
+    auth_url, state = flow.authorization_url(**kwargs)
+    _pending_oauth_flows[state] = {
+        "flow": flow,
+        "intent": normalized_intent,
+        "return_to": return_to,
+    }
     return auth_url, state
 
 
-def complete_drive_oauth(state: str, code: str) -> Path:
-    flow = _pending_oauth_flows.pop(state, None)
-    if flow is None:
+def complete_google_oauth(state: str, code: str) -> dict:
+    entry = _pending_oauth_flows.pop(state, None)
+    if entry is None:
         raise ValueError("Invalid or expired OAuth state. Start login again.")
+    flow: Flow = entry["flow"]
     flow.fetch_token(code=code)
-    return save_credentials_token(flow.credentials)
+    intent = entry["intent"]
+    if intent == "login":
+        resp = httpx.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {flow.credentials.token}"},
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+        profile = resp.json()
+        return {
+            "intent": "login",
+            "return_to": entry.get("return_to"),
+            "profile": profile,
+        }
+    token_path = save_credentials_token(flow.credentials)
+    return {
+        "intent": "drive",
+        "token_file": str(token_path),
+    }
+
+
+def complete_drive_oauth(state: str, code: str) -> Path:
+    result = complete_google_oauth(state=state, code=code)
+    return Path(result["token_file"])
 
 
 def is_drive_authorized() -> bool:

@@ -167,6 +167,7 @@ def answer_question(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    include_fixture: bool = False,
 ) -> dict:
     cleaned_q = question.strip()
     if not cleaned_q:
@@ -179,6 +180,7 @@ def answer_question(
         owner=owner,
         mime=mime,
         folder=folder,
+        include_fixture=include_fixture,
     )
     chunks = search_res.get("results") or []
 

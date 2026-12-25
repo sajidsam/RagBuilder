@@ -176,7 +176,7 @@ def ingest_uploaded_file(
     clean_name = Path(filename).name
     checksum = hashlib.sha256(content).hexdigest()
 
-    existing = get_document_by_checksum(checksum)
+    existing = get_document_by_checksum(checksum, owner=owner)
     if existing:
         return {
             "status": "skipped_duplicate",
@@ -186,7 +186,8 @@ def ingest_uploaded_file(
         }
 
     mime = content_type or mimetypes.guess_type(clean_name)[0] or "application/octet-stream"
-    source_id = f"upload:{checksum[:16]}:{clean_name}"
+    owner_tag = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:8]
+    source_id = f"upload:{owner_tag}:{checksum[:16]}:{clean_name}"
     doc_meta = SourceDocument(
         source_id=source_id,
         drive_file_id=None,

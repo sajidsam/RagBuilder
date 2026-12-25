@@ -1,7 +1,10 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 async function requestJson(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, options)
+  const response = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
+    ...options,
+  })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     throw new Error(data.detail || `Request failed (${response.status})`)
@@ -13,7 +16,39 @@ export function getGoogleLoginUrl() {
   const directBase = (
     import.meta.env.VITE_API_URL || 'http://localhost:8000'
   ).replace(/\/+$/, '')
-  return `${directBase}/auth/google/login`
+  return `${directBase}/auth/google/login?intent=drive`
+}
+
+export function getGoogleSignInUrl() {
+  const directBase = (
+    import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  ).replace(/\/+$/, '')
+  const returnTo = encodeURIComponent(`${window.location.origin}/ask`)
+  return `${directBase}/auth/google/login?intent=login&return_to=${returnTo}`
+}
+
+export async function signupUser({ name, email, password }) {
+  return requestJson('/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, email, password }),
+  })
+}
+
+export async function loginUser({ email, password }) {
+  return requestJson('/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+}
+
+export async function logoutUser() {
+  return requestJson('/auth/logout', { method: 'POST' })
+}
+
+export async function fetchCurrentUser() {
+  return requestJson('/auth/me')
 }
 
 export async function fetchDocuments({ sourceType } = {}) {

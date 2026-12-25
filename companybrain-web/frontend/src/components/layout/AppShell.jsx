@@ -2,7 +2,13 @@ import { VIEW_HEADERS } from '../../data/demoData'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
 
-export default function AppShell({ activeView, onNavigate, onReset, children }) {
+export default function AppShell({
+  activeView,
+  onNavigate,
+  onSignOut,
+  currentUser,
+  children,
+}) {
   const header = VIEW_HEADERS[activeView] || VIEW_HEADERS.ask
 
   return (
@@ -10,7 +16,8 @@ export default function AppShell({ activeView, onNavigate, onReset, children }) 
       <Sidebar
         activeView={activeView}
         onNavigate={onNavigate}
-        onReset={onReset}
+        onSignOut={onSignOut}
+        currentUser={currentUser}
       />
 
       <main className="main">

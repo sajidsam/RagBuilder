@@ -1,5 +1,11 @@
 import { useState } from 'react'
 import logo from '../../assets/Logo.png'
+import {
+  fetchGoogleAuthStatus,
+  getGoogleSignInUrl,
+  loginUser,
+  signupUser,
+} from '../../utils/api'
 
 function GoogleIcon() {
   return (
@@ -24,18 +30,67 @@ function GoogleIcon() {
   )
 }
 
-export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
+export default function LoginPage({ onAuthSuccess }) {
+  const [mode, setMode] = useState('login')
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
 
-  function handleSubmit(e) {
+  const isSignup = mode === 'signup'
+
+  async function handleSubmit(e) {
     e.preventDefault()
-    onEmailSignIn(email.trim() || 'sam2026cb@gmail.com')
+    setError('')
+    setSubmitting(true)
+    try {
+      const res = isSignup
+        ? await signupUser({
+            name: name.trim(),
+            email: email.trim(),
+            password,
+          })
+        : await loginUser({
+            email: email.trim(),
+            password,
+          })
+      onAuthSuccess(res.user, isSignup ? 'signup' : 'login')
+    } catch (err) {
+      setError(err.message || 'Authentication failed.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleGoogleClick() {
+    setError('')
+    setSubmitting(true)
+    try {
+      const status = await fetchGoogleAuthStatus()
+      if (!status.oauth_configured) {
+        setError(
+          'Google Sign-In is not configured. Set GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET in .env.',
+        )
+        setSubmitting(false)
+        return
+      }
+      window.location.href = getGoogleSignInUrl()
+    } catch (err) {
+      setError(err.message || 'Could not reach authentication server.')
+      setSubmitting(false)
+    }
+  }
+
+  function toggleMode(e) {
+    e.preventDefault()
+    setError('')
+    setMode((prev) => (prev === 'login' ? 'signup' : 'login'))
   }
 
   return (
-    <section className="login" aria-label="Sign in">
+    <section className="login" aria-label={isSignup ? 'Create account' : 'Sign in'}>
       <div className="login-shell">
         <div className="login-brand">
           <div className="brandmark">
@@ -63,14 +118,21 @@ export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
         <div className="login-panel">
           <div className="auth-card">
             <div className="auth-head">
-              <h2>Welcome back</h2>
-              <p className="sub">Sign in to your workspace</p>
+              <h2>{isSignup ? 'Create your account' : 'Welcome back'}</h2>
+              <p className="sub">
+                {isSignup
+                  ? 'Start with your own private document index'
+                  : 'Sign in to your workspace'}
+              </p>
             </div>
+
+            {error && <div className="banner-err">{error}</div>}
 
             <button
               type="button"
               className="btn full google"
-              onClick={onGoogleSignIn}
+              disabled={submitting}
+              onClick={handleGoogleClick}
             >
               <GoogleIcon />
               <span>Continue with Google</span>
@@ -79,6 +141,19 @@ export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
             <div className="divider">or continue with email</div>
 
             <form onSubmit={handleSubmit}>
+              {isSignup && (
+                <div className="field">
+                  <label htmlFor="full-name">Full name</label>
+                  <input
+                    id="full-name"
+                    type="text"
+                    placeholder="Your name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+              )}
+
               <div className="field">
                 <label htmlFor="work-email">Work email</label>
                 <input
@@ -105,22 +180,33 @@ export default function LoginPage({ onEmailSignIn, onGoogleSignIn }) {
                 <input
                   id="work-password"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter your password"
+                  placeholder={isSignup ? 'Minimum 6 characters' : 'Enter your password'}
+                  minLength={isSignup ? 6 : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
               </div>
 
-              <button type="submit" className="btn full login-submit">
-                Sign in
+              <button
+                type="submit"
+                className="btn full login-submit"
+                disabled={submitting}
+              >
+                {submitting
+                  ? isSignup
+                    ? 'Creating account...'
+                    : 'Signing in...'
+                  : isSignup
+                    ? 'Create account'
+                    : 'Sign in'}
               </button>
             </form>
 
             <p className="fine">
-              Need an account?{' '}
-              <a href="#" onClick={(e) => e.preventDefault()}>
-                Create one
+              {isSignup ? 'Already have an account? ' : 'Need an account? '}
+              <a href="#" onClick={toggleMode}>
+                {isSignup ? 'Sign in' : 'Create one'}
               </a>
             </p>
           </div>

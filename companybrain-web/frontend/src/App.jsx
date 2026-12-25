@@ -9,17 +9,38 @@ import OpsPage from './components/pages/OpsPage'
 import UploadPage from './components/pages/UploadPage'
 import { useSpaRouter } from './hooks/useSpaRouter'
 import { useToast } from './hooks/useToast'
-import { askQuestion } from './utils/api'
+import { askQuestion, fetchCurrentUser, logoutUser } from './utils/api'
 
 export default function App() {
-  const [signedIn, setSignedIn] = useState(false)
+  const [currentUser, setCurrentUser] = useState(null)
+  const [authChecked, setAuthChecked] = useState(false)
   const [messages, setMessages] = useState([])
   const [asking, setAsking] = useState(false)
   const [lastMeta, setLastMeta] = useState(null)
   const [activeCitation, setActiveCitation] = useState(null)
 
+  const signedIn = Boolean(currentUser)
   const { activeView, navigateToView, navigateToLogin } = useSpaRouter(signedIn)
   const { toast, showToast } = useToast()
+
+  useEffect(() => {
+    let active = true
+    fetchCurrentUser()
+      .then((data) => {
+        if (!active) return
+        setCurrentUser(data.user || null)
+      })
+      .catch(() => {
+        if (!active) return
+        setCurrentUser(null)
+      })
+      .finally(() => {
+        if (active) setAuthChecked(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     function handleKeyDown(e) {
@@ -31,25 +52,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  function handleEmailSignIn(email) {
-    setSignedIn(true)
+  function handleAuthSuccess(user, action) {
+    setCurrentUser(user)
+    setMessages([])
+    setLastMeta(null)
+    setActiveCitation(null)
     navigateToView('ask')
-    showToast(`Signed in as ${email}`)
+    showToast(
+      action === 'signup'
+        ? `Account created for ${user.email}`
+        : `Signed in as ${user.email}`,
+    )
   }
 
-  function handleGoogleSignIn() {
-    setSignedIn(true)
-    navigateToView('ask')
-    showToast('Signed in with Google')
-  }
-
-  function handleResetDemo() {
-    setSignedIn(false)
+  async function handleSignOut() {
+    try {
+      await logoutUser()
+    } catch {
+      // Ignore logout request errors when clearing local session state
+    }
+    setCurrentUser(null)
     setMessages([])
     setLastMeta(null)
     setActiveCitation(null)
     navigateToLogin()
-    showToast('Session reset')
+    showToast('Signed out')
   }
 
   async function handleSendMessage(question) {
@@ -111,18 +138,20 @@ export default function App() {
     }
   }
 
+  if (!authChecked) {
+    return null
+  }
+
   return (
     <>
       {!signedIn ? (
-        <LoginPage
-          onEmailSignIn={handleEmailSignIn}
-          onGoogleSignIn={handleGoogleSignIn}
-        />
+        <LoginPage onAuthSuccess={handleAuthSuccess} />
       ) : (
         <AppShell
           activeView={activeView}
           onNavigate={navigateToView}
-          onReset={handleResetDemo}
+          onSignOut={handleSignOut}
+          currentUser={currentUser}
         >
           {renderPage()}
         </AppShell>

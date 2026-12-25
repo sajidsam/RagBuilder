@@ -7,7 +7,19 @@ const NAV_ITEMS = [
   { id: 'ops', label: 'Ops' },
 ]
 
-export default function Sidebar({ activeView, onNavigate, onReset }) {
+function getInitials(user) {
+  const source = (user?.name || user?.email || 'CB').trim()
+  const parts = source.split(/[\s.@_-]+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  }
+  return source.slice(0, 2).toUpperCase()
+}
+
+export default function Sidebar({ activeView, onNavigate, onSignOut, currentUser }) {
+  const displayName = currentUser?.name || currentUser?.email || 'User'
+  const displayEmail = currentUser?.email || ''
+
   return (
     <aside className="side">
       <div className="brandmark">
@@ -28,17 +40,17 @@ export default function Sidebar({ activeView, onNavigate, onReset }) {
 
       <div className="side-sep" />
 
-      <button type="button" className="nav-btn" onClick={onReset}>
-        Reset demo
+      <button type="button" className="nav-btn" onClick={onSignOut}>
+        Sign out
       </button>
 
       <div className="spacer" />
 
       <div className="user-chip">
-        <div className="avatar">SI</div>
+        <div className="avatar">{getInitials(currentUser)}</div>
         <div>
-          <div className="user-name">Sajidul Islam</div>
-          <div className="user-role">User · Northwind Labs</div>
+          <div className="user-name">{displayName}</div>
+          <div className="user-role">{displayEmail}</div>
         </div>
       </div>
     </aside>

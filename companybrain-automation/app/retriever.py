@@ -56,6 +56,7 @@ def hybrid_search(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    include_fixture: bool = False,
 ) -> dict:
     candidate_k = max(limit * 3, 15)
     vec_hits = vector_search(
@@ -64,6 +65,7 @@ def hybrid_search(
         owner=owner,
         mime=mime,
         folder=folder,
+        include_fixture=include_fixture,
     )
     kw_hits = keyword_search(
         query=query,
@@ -71,6 +73,7 @@ def hybrid_search(
         owner=owner,
         mime=mime,
         folder=folder,
+        include_fixture=include_fixture,
     )
     merged = reciprocal_rank_fusion(vec_hits, kw_hits, limit=limit)
     return {

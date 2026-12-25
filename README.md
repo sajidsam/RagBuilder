@@ -5,7 +5,7 @@
     <strong>Ask your company. Get answers with page-level sources.</strong>
   </p>
   <p>
-    <a href="https://company-brain-topaz-one.vercel.app" target="_blank">Live Demo</a>
+    <a href="https://company-brain-topaz-one.vercel.app" target="_blank">UI Preview (Vercel)</a>
     ·
     <a href="#rag-architecture">RAG Architecture</a>
     ·
@@ -21,47 +21,83 @@
 
 ## Overview
 
-**Company Brain** is a workspace interface and RAG system for querying internal company documents (Drive files, manual uploads, and fixtures) with grounded, page-level citations and retrieval observability.
+**Company Brain** is a Dockerized full-stack RAG system for querying internal company documents (Google Drive files, local fixture corpus, and manual uploads) with grounded page-level citations, hybrid retrieval, and per-user authentication/ACL.
 
-- **`companybrain-web/frontend`** — Interactive React + Vite + Tailwind CSS demo interface deployed on Vercel (currently backed by static demo data in `src/data/demoData.js`).
-- **`companybrain-automation`** — Dockerized FastAPI + LangChain service with Google Gemini chat and embedding integration (`LLMClient`), smoke tests, and health-check endpoint (`GET /health`).
-- **`companybrain-web/backend`** — Placeholder for the upcoming web backend API.
+- **`companybrain-automation`** — Docker Compose stack running **PostgreSQL 18**, **Qdrant**, **FastAPI** (ingestion, auth/ACL, Docling parsing, hybrid retrieval, grounded `/ask`), and the **React + Nginx** frontend (`http://localhost:3000`).
+- **`companybrain-web/frontend`** — React 19 + Vite 8 + Tailwind CSS v4 interface connected to FastAPI via `/api` nginx proxy (also deployed separately on Vercel as a static UI preview).
 
 ---
 
 ## RAG Architecture
 
-Planned end-to-end RAG pipeline for **Company Brain**:
+End-to-end RAG architecture for **Company Brain**:
 
-![Company Brain Planned RAG Architecture](./docs/images/rag/company-brain-rag-architecture.jpg)
+![Company Brain RAG Architecture](./docs/images/rag/company-brain-rag-architecture.jpg)
 
-1. **Data Sources** — Ingests documents from **Google Drive API**, **Local Corpus (Fixture)**, and **Manual Upload**.
-2. **Extraction & Chunking** — **Docling Service** (PDF/DOCX/OCR) extracts text, tables, and page metadata, followed by **Text Splitter** (LangChain Chunks + Page Metadata).
-3. **Storage & Indexing** — Dual storage across **PostgreSQL** (metadata, ACL permissions, keyword search) and **Qdrant** (vector embeddings).
-4. **Hybrid Retrieval & Agent** — Runs **User Question + ACL Filter** -> **Hybrid Search + RRF Merge** -> **LangGraph Agent + MCP Tools** -> **`LLMClient.chat()`**.
-5. **Interfaces** — Serves grounded cited answers in the **Web Chat UI** and metrics/traces in the **Streamlit Ops Dashboard**.
+1. **Data Sources** — Ingests documents from **Google Drive API** (`Changes API` cursor sync + Docs/Sheets/Slides export), **Local Corpus (`./corpus`, 21 fixture files)**, and **Manual Upload (`POST /upload`)**.
+2. **Extraction & Chunking** — **Docling** (`DocumentConverter` + `HybridChunker` + `MarkdownTableSerializer`, `max_tokens=512`) extracts text, tables, OCR for scanned PDFs, `page`/`pages`, `headings`, SHA-256 `checksum`, and stable `chunk_id`.
+3. **Storage & Indexing** — Dual storage across **PostgreSQL 18** (`documents`, `chunks` with `tsvector` + GIN FTS, `sync_state`, `embedding_cache`, `users`, `sessions`) and **Qdrant** (`companybrain_chunks` with Gemini `models/gemini-embedding-001` embeddings and metadata payload indexes).
+4. **Auth & Per-User ACL** — Email/password (`scrypt` salted hash) and Google Sign-In issue SHA-256 hashed server-side sessions (`cb_session` HttpOnly cookie or `Authorization: Bearer <token>`). Owner/ACL filtering runs inside PostgreSQL and Qdrant queries **before** the LLM sees any context.
+5. **Hybrid Retrieval & Grounded `/ask`** — Combines Qdrant dense search and PostgreSQL full-text search with **Reciprocal Rank Fusion (RRF)**, sends numbered chunks `[1]..[k]` to Gemini (`LLMClient.chat()`), verifies/remaps citations against retrieved chunks, and refuses with `"I do not know"` when context is insufficient.
 
 ---
 
 ## Key Features
 
-### Web Interface (`companybrain-web/frontend`)
-- **Demo Authentication (`/login`)** — Split-screen sign-in flow supporting email/password and Google demo login.
-- **Conversational Q&A with Citations (`/ask`)** — Interactive chat interface with clickable inline source chips (e.g. *Travel and Expense Policy p.4*, *Finance Approval Matrix p.2*) that open a source-page modal with highlighted bounding boxes, plus a **How this answer was made** retrieval breakdown panel.
-- **Document Registry (`/documents`)** — Filterable table of indexed files by name, owner, or type (`PDF`, `XLSX`, `DOCX`, `PDF scan`, `PPTX`), showing page count, source (`drive`, `upload`, `fixture`), update date, and status.
-- **Document Upload (`/upload`)** — Drag-and-drop and file-picker upload queue with simulated extraction progress and toast notifications.
-- **Operations Dashboard (`/ops`)** — Retrieval quality and latency KPIs (`Hit@5`, `Citation accuracy`, `Refusals correct`, `P50 latency`) alongside a recent questions log.
+### Authentication & Access Control
+- **Sign Up & Sign In (`/login`)** — Email/password accounts with per-user salted `scrypt` password hashes plus Google Sign-In (`GET /auth/google/login?intent=login`, reusing the registered callback URL).
+- **Server-Side Sessions** — Stored as SHA-256 hashes in PostgreSQL `sessions` table; supports HttpOnly `cb_session` cookies and `Authorization: Bearer <token>`.
+- **Per-User ACL** — Protected routes (`/documents`, `/chunks`, `/upload`, `/ingest`, `/sync`, `/search`, `/search/keyword`, `/ask`, `/vectors/sync`) enforce authentication (`401`) and scope `drive`/`upload` docs strictly to their owner (`403` on cross-user `/chunks` access). Shared `fixture` corpus docs remain readable in fixture mode so a fresh clone works without OAuth.
+- **Scoped Upload Deduplication** — Upload `source_id` and SHA-256 duplicate checks are scoped per owner so two users uploading the same file stay isolated.
 
-### Automation & RAG Service (`companybrain-automation`)
-- **FastAPI Service (`app/main.py`)** — Exposes `GET /health` returning `{"status": "ok"}`, served via Uvicorn with Docker health checks.
-- **LangChain + Gemini Client (`app/llm_client.py`)** — Unified `LLMClient` wrapping chat (`gemini-3.5-flash-lite` default, configurable via `GEMINI_MODEL`) and embeddings (`models/gemini-embedding-001`), with explicit `.env` loading and request timeouts.
-- **Document Extraction & Chunking (`app/parser.py`, Docling)** — Docling integration and LangChain `RecursiveCharacterTextSplitter` pipeline extracting page-aware chunks (`page`, `source`) from `./corpus`.
-- **Smoke Test (`app/smoke.py`)** — End-to-end verification for Gemini chat replies and 3072-dimension embedding generation (`docker compose exec api python -m app.smoke`).
-- **Docker Support (`Dockerfile`, `docker-compose.yml`)** — `python:3.12-slim` container with CPU PyTorch, persistent `docling_cache`, and live-reload bind mounts for `app/`, `eval/`, and `corpus/`.
+### Ingestion Pipeline (`companybrain-automation`)
+- **21-File Synthetic Corpus (`./corpus`)** — Includes 11 PDFs (including Spanish doc) + 2 scanned PDFs (OCR), 6 DOCX, 1 XLSX, and 1 PPTX.
+- **Local & Google Drive Adapters (`app/source_adapter.py`)** — Uniform `SourceAdapter` interface for `LocalFolderAdapter` (`fixture`) and `GoogleDriveAdapter` (`drive`), with extension-based MIME fallback for `.xlsx`, `.pptx`, `.docx`, etc.
+- **Idempotent Indexing & Vector Cleanup (`app/ingest.py`, `app/vector_store.py`)** — Checksum comparison skips unchanged files, deletes stale Qdrant vectors when documents are updated or removed, batches Gemini embeddings (`batch_size=25`) with exponential backoff + jitter on HTTP `429`, caches embeddings by content hash in PostgreSQL, and auto-seeds on API startup.
+
+### Web Interface (`companybrain-web/frontend`)
+- **Login / Sign Up (`/login`)** — Glass white modal card supporting Sign In, Create Account toggle, inline error handling, and Google Sign-In.
+- **Grounded Q&A (`/ask`)** — Messenger-style chat wired to live `POST /ask`, starter question chips, loading indicator, refusal badges, clickable citation chips, and a live **"How this answer was made"** sidebar (`vector_count`, `keyword_count`, `chunks_cited/retrieved`, `model`, `latency_ms`).
+- **Live Citation Modal** — Clicking a citation loads real page chunks via `GET /chunks?source_id=...&page=...` and highlights the exact cited chunk (`Cited passage`).
+- **Documents & Hybrid Search (`/documents`)** — Filterable document registry with chunk inspector modal, Drive/local sync actions, and live **Hybrid Search (RRF)** + PostgreSQL keyword search tabs.
+- **Document Upload (`/upload`)** — Drag-and-drop and multi-file upload queue wired to `POST /upload` with per-user checksum deduplication.
+- **Operations (`/ops`)** — Retrieval metrics UI preview (Streamlit ops dashboard and automated eval suite upcoming).
+
+---
+
+## API Endpoints
+
+### Public Endpoints
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Service health check (`{"status": "ok"}`) |
+| `GET` | `/seed/status` | Background auto-seed status |
+| `POST` | `/auth/signup` | Create user account (hashed password) and issue session |
+| `POST` | `/auth/login` | Authenticate with email/password and issue session |
+| `POST` | `/auth/logout` | Revoke session and clear `cb_session` cookie |
+| `GET` | `/auth/google/status` | Check Google OAuth configuration and Drive authorization |
+| `GET` | `/auth/google/login` | Start Google OAuth (`?intent=login` for sign-in, `?intent=drive` for Drive connector) |
+| `GET` | `/auth/google/callback` | Google OAuth callback |
+
+### Protected Endpoints (Session Required — Per-User ACL)
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/auth/me` | Return current authenticated user |
+| `GET` | `/documents` | List accessible documents (`source_type` filter) |
+| `GET` | `/chunks` | List chunks for an accessible `source_id` (`403` otherwise; optional `page` filter) |
+| `POST` | `/ingest` | Ingest from `fixture` or `drive` under current user |
+| `POST` | `/sync` | Incremental sync from Google Drive (`full=true` to ignore saved cursor) |
+| `POST` | `/upload` | Upload and index files scoped to current user |
+| `POST` | `/vectors/sync` | Backfill existing PostgreSQL chunks into Qdrant |
+| `GET` | `/search` | Hybrid search (Qdrant vector + PostgreSQL FTS merged with RRF) |
+| `GET` | `/search/keyword` | PostgreSQL full-text search (`plainto_tsquery` + `ts_rank_cd`) |
+| `POST` / `GET` | `/ask` | Grounded RAG Q&A with verified citations and `"I do not know"` refusal |
 
 ---
 
 ## Screenshots
+
+> Current screenshots below are from the earlier Vercel UI preview; live Docker UI screenshots will be updated in a follow-up commit once captured via Chrome remote debugging.
 
 ### 1. Sign In (`/login`)
 ![Company Brain Login](./docs/images/web/screencapture-company-brain-topaz-one-vercel-app-login-2026-11-27-11_43_20.png)
@@ -82,10 +118,11 @@ Planned end-to-end RAG pipeline for **Company Brain**:
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Oxlint
-- **Automation / RAG API:** Python 3.12, FastAPI, Uvicorn, LangChain, `langchain-google-genai` (Gemini), Docling, `python-dotenv`
-- **Planned Data & Agent Stack:** PostgreSQL, Qdrant, LangGraph, MCP Tools, Google Drive API, Streamlit
-- **Containerization & Hosting:** Docker, Docker Compose, Vercel ([company-brain-topaz-one.vercel.app](https://company-brain-topaz-one.vercel.app))
+- **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Oxlint, Nginx
+- **Backend / RAG API:** Python 3.12, FastAPI, Uvicorn, Pydantic, LangChain, `langchain-google-genai` (Gemini `gemini-3.5-flash-lite` + `models/gemini-embedding-001`), `langchain-qdrant`, Docling (`HybridChunker`, `RapidOCR`), `psycopg`, `httpx`, `google-api-python-client`
+- **Data Stores:** PostgreSQL 18 (`postgres:18-alpine`), Qdrant (`qdrant/qdrant:v1.20.3`)
+- **Containerization:** Docker, Docker Compose
+- **Upcoming:** MCP server integration, `eval/questions.csv` + `make eval` (`docs/eval-report.md`), Streamlit Ops Dashboard, Groq/OpenRouter provider options, `docs/architecture.md`
 
 ---
 
@@ -96,46 +133,54 @@ RagBuilder/
 ├── .gitignore
 ├── README.md
 ├── companybrain-web/
-│   ├── backend/                     # Web backend API (upcoming)
-│   │   ├── .env.example
-│   │   └── README.md
-│   └── frontend/                    # React + Vite + Tailwind CSS app
+│   └── frontend/                    # React + Vite + Tailwind CSS app (served via Nginx in Docker)
 │       ├── public/
 │       │   └── favicon.png
 │       ├── src/
 │       │   ├── assets/              # Brand logo (Logo.png)
 │       │   ├── components/
-│       │   │   ├── common/          # CitationModal, Toast
+│       │   │   ├── common/          # ChunksModal, CitationModal, Toast
 │       │   │   ├── layout/          # AppShell, Sidebar, Topbar
 │       │   │   └── pages/           # LoginPage, AskPage, DocumentsPage, UploadPage, OpsPage
-│       │   ├── data/                # Static demo data & citations
+│       │   ├── data/                # UI constants & fallback preview data
 │       │   ├── hooks/               # useSpaRouter, useToast
-│       │   ├── utils/               # demoResponder
+│       │   ├── utils/               # api.js (FastAPI client with credentials), demoResponder
 │       │   ├── App.jsx
 │       │   ├── index.css
 │       │   └── main.jsx
+│       ├── Dockerfile
+│       ├── nginx.conf               # /api reverse proxy + no-store index.html
 │       ├── index.html
 │       ├── package.json
-│       ├── vercel.json              # SPA route rewrites
+│       ├── vercel.json
 │       └── vite.config.js
-├── companybrain-automation/         # Python FastAPI + LangChain + Docling service
+├── companybrain-automation/         # Docker Compose full stack + FastAPI RAG service
 │   ├── app/
 │   │   ├── __init__.py
-│   │   ├── llm_client.py            # Gemini chat & embeddings wrapper
-│   │   ├── main.py                  # FastAPI app (/health)
-│   │   ├── parser.py                # Docling extraction & chunking
-│   │   └── smoke.py                 # Gemini chat & embedding smoke test
+│   │   ├── auth.py                  # scrypt password hashing, session tokens, auth dependency
+│   │   ├── db.py                    # PostgreSQL schema, ACL queries, FTS, users/sessions, cache
+│   │   ├── ingest.py                # Fixture/Drive/upload ingestion, auto-seed, stale cleanup
+│   │   ├── llm_client.py            # Gemini chat & embeddings wrapper with 429 retry backoff
+│   │   ├── main.py                  # FastAPI routes (auth, docs, chunks, upload, search, ask)
+│   │   ├── parser.py                # Docling conversion, HybridChunker, checksums
+│   │   ├── qa.py                    # Grounded /ask pipeline with citation verification & refusal
+│   │   ├── retriever.py             # Hybrid search + Reciprocal Rank Fusion (RRF)
+│   │   ├── smoke.py                 # Gemini chat & embedding smoke test
+│   │   ├── source_adapter.py        # LocalFolderAdapter, GoogleDriveAdapter, Google OAuth
+│   │   └── vector_store.py          # QdrantVectorStore, cached embeddings, ACL filters
+│   ├── corpus/                      # 21 synthetic company documents (PDF, DOCX, XLSX, PPTX, OCR)
 │   ├── eval/
 │   │   └── __init__.py
 │   ├── .dockerignore
 │   ├── .env.example
+│   ├── .gitignore
 │   ├── docker-compose.yml
 │   ├── Dockerfile
 │   ├── README.md
 │   └── requirements.txt
 └── docs/
     └── images/
-        ├── rag/                     # Planned RAG architecture diagram
+        ├── rag/                     # RAG architecture diagram
         └── web/                     # Web interface screenshots
 ```
 
@@ -143,10 +188,68 @@ RagBuilder/
 
 ## Getting Started
 
-### Frontend
+### Run Full Stack with Docker (Recommended)
 
-- Node.js (v18+ recommended; built with v22)
-- npm
+1. Copy `.env.example` to `.env` inside `companybrain-automation/` and set your values:
+
+```env
+PROVIDER=gemini
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_API_KEY=your_api_key_here
+
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=postgres
+POSTGRES_DB=companybrain
+
+GOOGLE_DRIVE_CLIENT_ID=
+GOOGLE_DRIVE_CLIENT_SECRET=
+GOOGLE_DRIVE_REDIRECT_URI=http://localhost:8000/auth/google/callback
+
+CORPUS_SOURCE=fixture
+GDRIVE_FOLDER_ID=1qe1CAk49kNRosyvs9btVcRseQhKJDQrx
+GDRIVE_CREDENTIALS_FILE=/app/credentials/credentials.json
+GDRIVE_TOKEN_FILE=/app/credentials/token.json
+
+QDRANT_URL=http://qdrant:6333
+QDRANT_COLLECTION=companybrain_chunks
+```
+
+2. Start all services:
+
+```bash
+cd companybrain-automation
+docker compose up -d --build
+```
+
+- **Web App:** `http://localhost:3000` (create an account on `/login` — fixture corpus loads automatically via background seeding!)
+- **FastAPI:** `http://localhost:8000` (health check: `GET /health` -> `{"status":"ok"}`)
+- **Qdrant:** `http://localhost:6333`
+- **PostgreSQL 18:** `localhost:5432`
+
+### Useful Commands
+
+```bash
+# Check container health
+docker compose ps
+
+# Follow API logs
+docker compose logs -f api
+
+# Run Gemini chat & embedding smoke test
+docker compose exec api python -m app.smoke
+
+# Manually run ingestion
+docker compose exec api python -m app.ingest --source fixture
+docker compose exec api python -m app.ingest --source drive
+
+# Index existing PostgreSQL chunks to Qdrant
+docker compose exec api python -m app.ingest --vectors-only
+
+# Stop all containers
+docker compose down
+```
+
+### Frontend Local Development
 
 ```bash
 cd companybrain-web/frontend
@@ -160,25 +263,3 @@ npm run dev
 | `npm run build` | Build the production bundle into `dist/` |
 | `npm run preview` | Preview the production build locally |
 | `npm run lint` | Run `oxlint` across the frontend source |
-
-### Automation / RAG Service
-
-1. Create a `.env` file from `.env.example` inside `companybrain-automation/` and set your `GEMINI_API_KEY`:
-
-```env
-PROVIDER=gemini
-GEMINI_MODEL=gemini-3.5-flash-lite
-GEMINI_API_KEY=your_api_key_here
-```
-
-2. **Run with Docker (recommended):**
-
-```bash
-cd companybrain-automation
-docker compose up -d --build
-```
-
-- Health check: `http://localhost:8000/health` -> `{"status":"ok"}`
-- Run smoke test inside container: `docker compose exec api python -m app.smoke`
-- View logs: `docker compose logs -f`
-- Stop service: `docker compose down`
