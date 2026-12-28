@@ -254,6 +254,8 @@ def keyword_search(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     include_fixture: bool = False,
 ) -> list[dict]:
     cleaned = query.strip()
@@ -275,6 +277,12 @@ def keyword_search(
         prefix = folder.strip("/")
         conditions.append("d.path LIKE %s")
         params.append(f"{prefix}/%")
+    if date_from:
+        conditions.append("d.updated_at >= %s::date")
+        params.append(date_from)
+    if date_to:
+        conditions.append("d.updated_at < (%s::date + INTERVAL '1 day')")
+        params.append(date_to)
 
     params.append(limit)
     where_clause = " AND ".join(conditions)
@@ -355,10 +363,47 @@ def save_cached_embeddings(
                 cur.executemany(sql, entries)
 
 
+def get_accessible_source_ids(
+    owner: str | None = None,
+    mime: str | None = None,
+    folder: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    include_fixture: bool = False,
+) -> list[str]:
+    conditions: list[str] = []
+    params: list = []
+    if owner:
+        if include_fixture:
+            conditions.append("(owner = %s OR %s = ANY(acl) OR source_type = 'fixture')")
+        else:
+            conditions.append("(owner = %s OR %s = ANY(acl))")
+        params.extend([owner, owner])
+    if mime:
+        conditions.append("mime = %s")
+        params.append(mime)
+    if folder:
+        prefix = folder.strip("/")
+        if prefix:
+            conditions.append("path LIKE %s")
+            params.append(f"{prefix}/%")
+    if date_from:
+        conditions.append("updated_at >= %s::date")
+        params.append(date_from)
+    if date_to:
+        conditions.append("updated_at < (%s::date + INTERVAL '1 day')")
+        params.append(date_to)
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    sql = f"SELECT source_id FROM documents {where_clause}"
+    with get_connection() as conn:
+        rows = conn.execute(sql, tuple(params)).fetchall()
+    return [row["source_id"] for row in rows]
+
+
 def get_all_chunks_for_indexing() -> list[dict]:
     sql = (
         "SELECT c.chunk_id, c.source_id, c.chunk_index, c.page, c.pages, c.headings, c.text,"
-        " d.path AS source, d.mime, d.owner, d.acl, d.source_type"
+        " d.path AS source, d.mime, d.owner, d.acl, d.source_type, d.updated_at"
         " FROM chunks c"
         " JOIN documents d ON d.source_id = c.source_id"
         " ORDER BY d.path ASC, c.chunk_index ASC"

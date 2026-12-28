@@ -20,7 +20,11 @@ from qdrant_client.models import (
     VectorParams,
 )
 
-from app.db import get_cached_embeddings, save_cached_embeddings
+from app.db import (
+    get_accessible_source_ids,
+    get_cached_embeddings,
+    save_cached_embeddings,
+)
 from app.llm_client import LLMClient
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
@@ -127,6 +131,7 @@ def ensure_collection(
             ("metadata.mime", PayloadSchemaType.KEYWORD),
             ("metadata.source_type", PayloadSchemaType.KEYWORD),
             ("metadata.doc", PayloadSchemaType.TEXT),
+            ("metadata.updated_at", PayloadSchemaType.DATETIME),
         ]:
             client.create_payload_index(
                 collection_name=collection_name,
@@ -137,21 +142,30 @@ def ensure_collection(
 
 def _to_langchain_document(chunk: dict) -> Document:
     doc_path = chunk.get("doc") or chunk.get("source") or ""
+    updated_at = chunk.get("updated_at")
+    updated_iso = (
+        updated_at.isoformat()
+        if hasattr(updated_at, "isoformat")
+        else (str(updated_at) if updated_at else "")
+    )
+    metadata = {
+        "chunk_id": chunk["chunk_id"],
+        "source_id": chunk["source_id"],
+        "doc": doc_path,
+        "chunk_index": chunk.get("chunk_index", 0),
+        "page": chunk.get("page", 1),
+        "pages": list(chunk.get("pages") or [1]),
+        "headings": list(chunk.get("headings") or []),
+        "mime": chunk.get("mime", ""),
+        "owner": chunk.get("owner", "default"),
+        "acl": list(chunk.get("acl") or ["default"]),
+        "source_type": chunk.get("source_type", "fixture"),
+    }
+    if updated_iso:
+        metadata["updated_at"] = updated_iso
     return Document(
         page_content=chunk["text"],
-        metadata={
-            "chunk_id": chunk["chunk_id"],
-            "source_id": chunk["source_id"],
-            "doc": doc_path,
-            "chunk_index": chunk.get("chunk_index", 0),
-            "page": chunk.get("page", 1),
-            "pages": list(chunk.get("pages") or [1]),
-            "headings": list(chunk.get("headings") or []),
-            "mime": chunk.get("mime", ""),
-            "owner": chunk.get("owner", "default"),
-            "acl": list(chunk.get("acl") or ["default"]),
-            "source_type": chunk.get("source_type", "fixture"),
-        },
+        metadata=metadata,
     )
 
 
@@ -210,9 +224,17 @@ def _build_qdrant_filter(
     mime: str | None = None,
     folder: str | None = None,
     include_fixture: bool = False,
+    allowed_source_ids: list[str] | None = None,
 ) -> Filter | None:
     must_conditions: list = []
 
+    if allowed_source_ids is not None:
+        must_conditions.append(
+            FieldCondition(
+                key="metadata.source_id",
+                match=MatchAny(any=allowed_source_ids),
+            )
+        )
     if owner:
         should_conditions = [
             FieldCondition(key="metadata.owner", match=MatchValue(value=owner)),
@@ -245,11 +267,26 @@ def vector_search(
     owner: str | None = None,
     mime: str | None = None,
     folder: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     include_fixture: bool = False,
 ) -> list[dict]:
     cleaned = query.strip()
     if not cleaned:
         return []
+
+    allowed_source_ids: list[str] | None = None
+    if date_from or date_to:
+        allowed_source_ids = get_accessible_source_ids(
+            owner=owner,
+            mime=mime,
+            folder=folder,
+            date_from=date_from,
+            date_to=date_to,
+            include_fixture=include_fixture,
+        )
+        if not allowed_source_ids:
+            return []
 
     client = get_qdrant_client()
     collection_name = get_collection_name()
@@ -271,6 +308,7 @@ def vector_search(
         mime=mime,
         folder=folder,
         include_fixture=include_fixture,
+        allowed_source_ids=allowed_source_ids,
     )
     fetch_k = limit * 3 if folder else limit
     pairs = vector_store.similarity_search_with_score_by_vector(

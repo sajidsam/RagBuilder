@@ -1,0 +1,21 @@
+question,expected_doc_ids,expected_answer_keywords,should_refuse
+What is the reimbursement limit for international travel?,01_Travel_and_Expense_Policy,"1,200;usd",n
+Which vendor was rejected in Q3 2026 and why?,02_Q3_2026_Vendor_Review;Northwind Labs Q3 2026 All-Hands Review;Northwind Labs 2026 Department Budget,vortexdb;soc 2,n
+Who approved the Q3 2026 vendor budget and what was the total approved amount?,02_Q3_2026_Vendor_Review;Northwind Labs 2026 Department Budget,"202,500;david morales",n
+What is the annual budget for Platform Infra in 2026?,Northwind Labs 2026 Department Budget,platform infra;marcus chen;800,n
+What minimum quiz score is required for Day 3 Information Security training?,03_Employee_Onboarding_Guide,85%;security,n
+What are the initial home office setup and monthly internet stipends?,04_Remote_Work_and_Hybrid_Policy,"1,000;75",n
+What are the in-office anchor days for hybrid employees?,04_Remote_Work_and_Hybrid_Policy,tuesday;thursday,n
+After how many minutes of inactivity must screens automatically lock?,05_Information_Security_Policy,5 minutes;mdm,n
+How long are financial and tax records retained?,06_Data_Retention_and_Privacy_Policy,7 years;financial,n
+What is the completion SLA for a Data Subject Access Request (DSAR)?,06_Data_Retention_and_Privacy_Policy,20 calendar;2 business,n
+How many weeks of paid parental leave do primary and secondary caregivers receive in Germany?,07_Parental_and_Medical_Leave_Policy,20 weeks;12 weeks,n
+What are the acknowledge SLA and postmortem deadline for a SEV1 incident?,08_Incident_Response_Runbook,15 minutes;48 hours,n
+"Who must approve vendor contracts valued over $50,000?",09_Procurement_and_Approval_Policy,elena vance;rfp,n
+What are the gift limits for branded swag and cash or gift cards?,10_Code_of_Conduct_and_Ethics,50 usd;prohibited,n
+Cuántos días hábiles de vacaciones corresponden para 3 a 5 años de antigüedad?,11_Politica_de_Vacaciones_y_Feriados_ES,25;días;vacaciones,n
+How long are engineering sprints and how long is Sprint Planning?,14_Engineering_Sprint_Process,2-week;60 min,n
+What is the advance deprecation notice window for external partner integrations?,16_API_Versioning_and_Deprecation_Standards,180 calendar;sunset,n
+What is our parental leave policy in Japan?,,"",y
+What does our 2026 Employee Stock Option Plan say about cliff vesting?,,"",y
+What is the catering budget for our Tokyo office launch?,,"",y

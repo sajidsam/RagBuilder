@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import date
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
@@ -48,6 +49,19 @@ from app.source_adapter import (
 )
 
 DEFAULT_FRONTEND_RETURN_TO = "http://localhost:3000/ask"
+
+
+def _validate_iso_date(value: str | None, field_name: str) -> str | None:
+    if value is None or not value.strip():
+        return None
+    cleaned = value.strip()
+    try:
+        return date.fromisoformat(cleaned).isoformat()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid {field_name} format. Use YYYY-MM-DD.",
+        ) from exc
 
 
 def _safe_return_to(raw_url: str | None) -> str:
@@ -109,6 +123,8 @@ class AskRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
     mime: str | None = None
     folder: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
 
 
 app.add_middleware(
@@ -330,6 +346,8 @@ def ask_post(
     payload: AskRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    date_from = _validate_iso_date(payload.date_from, "date_from")
+    date_to = _validate_iso_date(payload.date_to, "date_to")
     try:
         return answer_question(
             question=payload.question,
@@ -337,6 +355,8 @@ def ask_post(
             owner=current_user["email"],
             mime=payload.mime,
             folder=payload.folder,
+            date_from=date_from,
+            date_to=date_to,
             include_fixture=True,
         )
     except ValueError as exc:
@@ -351,8 +371,12 @@ def ask_get(
     limit: int = Query(default=5, ge=1, le=20),
     mime: str | None = Query(default=None),
     folder: str | None = Query(default=None),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
     current_user: dict = Depends(get_current_user),
 ):
+    valid_from = _validate_iso_date(date_from, "date_from")
+    valid_to = _validate_iso_date(date_to, "date_to")
     try:
         return answer_question(
             question=q,
@@ -360,6 +384,8 @@ def ask_get(
             owner=current_user["email"],
             mime=mime,
             folder=folder,
+            date_from=valid_from,
+            date_to=valid_to,
             include_fixture=True,
         )
     except ValueError as exc:
@@ -374,14 +400,20 @@ def search_hybrid(
     limit: int = Query(default=5, ge=1, le=50),
     mime: str | None = Query(default=None),
     folder: str | None = Query(default=None),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
     current_user: dict = Depends(get_current_user),
 ):
+    valid_from = _validate_iso_date(date_from, "date_from")
+    valid_to = _validate_iso_date(date_to, "date_to")
     return hybrid_search(
         query=q,
         limit=limit,
         owner=current_user["email"],
         mime=mime,
         folder=folder,
+        date_from=valid_from,
+        date_to=valid_to,
         include_fixture=True,
     )
 
@@ -400,8 +432,12 @@ def search_keyword(
     limit: int = Query(default=10, ge=1, le=50),
     mime: str | None = Query(default=None),
     folder: str | None = Query(default=None),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
     current_user: dict = Depends(get_current_user),
 ):
+    valid_from = _validate_iso_date(date_from, "date_from")
+    valid_to = _validate_iso_date(date_to, "date_to")
     return {
         "query": q,
         "results": keyword_search(
@@ -410,6 +446,8 @@ def search_keyword(
             owner=current_user["email"],
             mime=mime,
             folder=folder,
+            date_from=valid_from,
+            date_to=valid_to,
             include_fixture=True,
         ),
     }
