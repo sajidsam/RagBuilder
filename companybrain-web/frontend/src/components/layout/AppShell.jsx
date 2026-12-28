@@ -10,9 +10,10 @@ export default function AppShell({
   children,
 }) {
   const header = VIEW_HEADERS[activeView] || VIEW_HEADERS.ask
+  const isAsk = activeView === 'ask'
 
   return (
-    <div className="app">
+    <div className={`app${isAsk ? ' app-ask' : ''}`}>
       <Sidebar
         activeView={activeView}
         onNavigate={onNavigate}
@@ -20,7 +21,7 @@ export default function AppShell({
         currentUser={currentUser}
       />
 
-      <main className="main">
+      <main className={`main${isAsk ? ' main-ask' : ''}`}>
         <Topbar title={header.title} subtitle={header.subtitle} />
         {children}
       </main>
