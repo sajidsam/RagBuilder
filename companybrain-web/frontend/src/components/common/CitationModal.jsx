@@ -80,12 +80,7 @@ export default function CitationModal({ citation, onClose }) {
         </div>
 
         <div className="modal-foot">
-          <span>
-            source_id: {citation.doc_id} · chunk: {citation.chunk_id}
-            {typeof citation.score === 'number'
-              ? ` · RRF score ${citation.score.toFixed(4)}`
-              : ''}
-          </span>
+          <span>Page {citation.page}</span>
           <span>Press Esc to close</span>
         </div>
       </div>
