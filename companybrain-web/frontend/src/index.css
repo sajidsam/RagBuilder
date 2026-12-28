@@ -586,7 +586,13 @@ code {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   background: #f7f9fc;
+}
+
+.thread::-webkit-scrollbar {
+  display: none;
 }
 
 .msg {
