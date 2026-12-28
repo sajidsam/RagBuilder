@@ -1085,6 +1085,17 @@ tbody tr:hover {
   margin-top: 1px;
 }
 
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.modal-actions a.btn {
+  text-decoration: none;
+}
+
 .x {
   border: 1px solid var(--line);
   background: #fff;

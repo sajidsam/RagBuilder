@@ -68,6 +68,20 @@ export async function fetchDocumentChunks(sourceId, page) {
   return requestJson(`/chunks?${params.toString()}`)
 }
 
+export function getOriginalDocumentUrl(citation) {
+  if (!citation?.doc_id) return ''
+  if (citation.source_type === 'drive' && citation.doc_id.startsWith('drive:')) {
+    const driveFileId = citation.doc_id.slice('drive:'.length)
+    return `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`
+  }
+  const params = new URLSearchParams({ source_id: citation.doc_id })
+  const isPdf =
+    citation.mime === 'application/pdf' ||
+    String(citation.doc || '').toLowerCase().endsWith('.pdf')
+  const pageHash = isPdf && citation.page ? `#page=${citation.page}` : ''
+  return `${API_BASE}/documents/file?${params.toString()}${pageHash}`
+}
+
 export async function triggerIngest({ source = 'fixture', full = false } = {}) {
   const params = new URLSearchParams({ source, full: String(full) })
   return requestJson(`/ingest?${params.toString()}`, { method: 'POST' })

@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
 from datetime import date
+from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.auth import (
@@ -24,6 +25,7 @@ from app.db import (
     create_session,
     create_user,
     delete_session,
+    get_document_by_source_id,
     get_document_chunks,
     get_user_by_email,
     init_db,
@@ -33,7 +35,9 @@ from app.db import (
     upsert_google_user,
 )
 from app.ingest import (
+    DEFAULT_UPLOADS_DIR,
     get_seed_status,
+    get_upload_file_path,
     index_existing_chunks_to_qdrant,
     ingest_from_source,
     ingest_uploaded_file,
@@ -42,6 +46,7 @@ from app.ingest import (
 from app.qa import answer_question
 from app.retriever import hybrid_search
 from app.source_adapter import (
+    DEFAULT_LOCAL_CORPUS_DIR,
     build_oauth_client_config,
     complete_google_oauth,
     is_drive_authorized,
@@ -264,6 +269,64 @@ def get_documents(
             include_fixture=True,
         )
     }
+
+
+@app.get("/documents/file")
+def open_original_document(
+    source_id: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
+):
+    if not is_document_accessible(
+        source_id=source_id,
+        owner=current_user["email"],
+        include_fixture=True,
+    ):
+        raise HTTPException(status_code=403, detail="No access to this document.")
+
+    doc = get_document_by_source_id(source_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    source_type = doc.get("source_type")
+    if source_type == "drive":
+        drive_file_id = doc.get("drive_file_id")
+        if not drive_file_id:
+            raise HTTPException(status_code=404, detail="Drive file ID not found.")
+        return RedirectResponse(url=f"https://drive.google.com/file/d/{drive_file_id}/view")
+
+    if source_type == "fixture":
+        root_dir = DEFAULT_LOCAL_CORPUS_DIR.resolve()
+        target_path = (root_dir / doc["path"]).resolve()
+        if not target_path.is_relative_to(root_dir) or not target_path.is_file():
+            raise HTTPException(status_code=404, detail="Original fixture file not found.")
+        return FileResponse(
+            path=target_path,
+            media_type=doc.get("mime") or "application/octet-stream",
+            filename=target_path.name,
+            content_disposition_type="inline",
+        )
+
+    if source_type == "upload":
+        uploads_root = DEFAULT_UPLOADS_DIR.resolve()
+        filename = Path(doc["path"]).name
+        target_path = get_upload_file_path(
+            owner=doc["owner"],
+            checksum=doc["checksum"],
+            filename=filename,
+        ).resolve()
+        if not target_path.is_relative_to(uploads_root) or not target_path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="Original uploaded file is not stored for this document.",
+            )
+        return FileResponse(
+            path=target_path,
+            media_type=doc.get("mime") or "application/octet-stream",
+            filename=filename,
+            content_disposition_type="inline",
+        )
+
+    raise HTTPException(status_code=404, detail="Unsupported document source type.")
 
 
 @app.get("/chunks")

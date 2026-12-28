@@ -128,6 +128,18 @@ def get_document_by_checksum(checksum: str, owner: str | None = None) -> dict | 
         return conn.execute(query, tuple(params)).fetchone()
 
 
+def get_document_by_source_id(source_id: str) -> dict | None:
+    query = (
+        "SELECT source_id, drive_file_id, source_type, revision, path, mime,"
+        " owner, acl, pages, checksum, created_at, updated_at"
+        " FROM documents"
+        " WHERE source_id = %s"
+        " LIMIT 1"
+    )
+    with get_connection() as conn:
+        return conn.execute(query, (source_id,)).fetchone()
+
+
 def upsert_document_and_chunks(doc_info: dict, chunks: list[dict]) -> None:
     upsert_doc_sql = (
         "INSERT INTO documents ("

@@ -1,3 +1,5 @@
+import { getOriginalDocumentUrl } from '../../utils/api'
+
 export default function CitationModal({ citation, onClose }) {
   if (!citation) return null
 
@@ -5,6 +7,7 @@ export default function CitationModal({ citation, onClose }) {
     Array.isArray(citation.headings) && citation.headings.length > 0
       ? citation.headings.join(' > ')
       : null
+  const originalUrl = getOriginalDocumentUrl(citation)
 
   return (
     <div
@@ -28,9 +31,21 @@ export default function CitationModal({ citation, onClose }) {
             </div>
           </div>
 
-          <button type="button" className="x" onClick={onClose}>
-            Close
-          </button>
+          <div className="modal-actions">
+            {originalUrl && (
+              <a
+                href={originalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn sm"
+              >
+                Open original ↗
+              </a>
+            )}
+            <button type="button" className="x" onClick={onClose}>
+              Close
+            </button>
+          </div>
         </div>
 
         <div className="modal-body">

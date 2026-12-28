@@ -3,7 +3,6 @@ import hashlib
 import mimetypes
 import os
 from pathlib import Path
-import tempfile
 import threading
 
 from app.db import (
@@ -24,6 +23,12 @@ from app.vector_store import (
     has_embedding_api_key,
     index_chunks_to_qdrant,
     qdrant_point_count,
+)
+
+DEFAULT_UPLOADS_DIR = (
+    Path("/app/uploads")
+    if Path("/app").exists()
+    else Path(__file__).resolve().parent.parent / "uploads"
 )
 
 _seed_lock = threading.Lock()
@@ -166,6 +171,12 @@ def start_background_seed() -> None:
     thread.start()
 
 
+def get_upload_file_path(owner: str, checksum: str, filename: str) -> Path:
+    clean_name = Path(filename).name
+    owner_tag = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:8]
+    return DEFAULT_UPLOADS_DIR / owner_tag / f"{checksum[:16]}_{clean_name}"
+
+
 def ingest_uploaded_file(
     filename: str,
     content: bytes,
@@ -200,10 +211,10 @@ def ingest_uploaded_file(
         modified_time="",
     )
 
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir) / clean_name
-        tmp_path.write_bytes(content)
-        doc = extract_with_docling(tmp_path)
+    saved_path = get_upload_file_path(owner=owner, checksum=checksum, filename=clean_name)
+    saved_path.parent.mkdir(parents=True, exist_ok=True)
+    saved_path.write_bytes(content)
+    doc = extract_with_docling(saved_path)
 
     chunks = chunk_document(doc, doc_meta.path, doc_meta=doc_meta, checksum=checksum)
     for ch in chunks:
