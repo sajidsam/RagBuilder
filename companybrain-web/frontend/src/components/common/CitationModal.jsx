@@ -1,52 +1,10 @@
-import { useEffect, useState } from 'react'
-import { fetchDocumentChunks } from '../../utils/api'
-
 export default function CitationModal({ citation, onClose }) {
-  const [loaded, setLoaded] = useState({ key: '', chunks: [] })
-  const currentKey = citation?.doc_id
-    ? `${citation.doc_id}:${citation.page ?? ''}`
-    : ''
-
-  useEffect(() => {
-    if (!currentKey || !citation?.doc_id) return undefined
-
-    let active = true
-    fetchDocumentChunks(citation.doc_id, citation.page)
-      .then((data) => {
-        if (!active) return
-        setLoaded({ key: currentKey, chunks: data.chunks || [] })
-      })
-      .catch(() => {
-        if (!active) return
-        setLoaded({ key: currentKey, chunks: [] })
-      })
-
-    return () => {
-      active = false
-    }
-  }, [currentKey, citation])
-
   if (!citation) return null
 
-  const loading = Boolean(currentKey) && loaded.key !== currentKey
-  const pageChunks = loaded.key === currentKey ? loaded.chunks : []
-
-  const headingsText = Array.isArray(citation.headings) && citation.headings.length > 0
-    ? citation.headings.join(' > ')
-    : null
-
-  const chunksToRender =
-    pageChunks.length > 0
-      ? pageChunks
-      : [
-          {
-            chunk_id: citation.chunk_id || 'cited',
-            chunk_index: 0,
-            page: citation.page,
-            headings: citation.headings || [],
-            text: citation.snippet,
-          },
-        ]
+  const headingsText =
+    Array.isArray(citation.headings) && citation.headings.length > 0
+      ? citation.headings.join(' > ')
+      : null
 
   return (
     <div
@@ -94,35 +52,15 @@ export default function CitationModal({ citation, onClose }) {
 
             {headingsText && <h5>{headingsText}</h5>}
 
-            {loading ? (
-              <div className="page-loading">Loading page chunks...</div>
-            ) : (
-              <div className="page-chunks">
-                {chunksToRender.map((ch) => {
-                  const isCited =
-                    ch.chunk_id === citation.chunk_id ||
-                    (pageChunks.length === 0 && ch.text === citation.snippet)
-                  const chunkHeading =
-                    Array.isArray(ch.headings) && ch.headings.length > 0
-                      ? ch.headings.join(' > ')
-                      : ''
-                  return (
-                    <div
-                      key={ch.chunk_id}
-                      className={`page-chunk${isCited ? ' cited' : ''}`}
-                    >
-                      <div className="page-chunk-bar">
-                        <span>
-                          {chunkHeading || `Chunk #${(ch.chunk_index ?? 0) + 1}`}
-                        </span>
-                        {isCited && <span className="cited-tag">Cited passage</span>}
-                      </div>
-                      <pre className="page-chunk-text">{ch.text}</pre>
-                    </div>
-                  )
-                })}
+            <div className="page-chunks">
+              <div className="page-chunk cited">
+                <div className="page-chunk-bar">
+                  <span>{headingsText || 'Cited text'}</span>
+                  <span className="cited-tag">Cited passage</span>
+                </div>
+                <pre className="page-chunk-text">{citation.snippet}</pre>
               </div>
-            )}
+            </div>
           </div>
         </div>
 
