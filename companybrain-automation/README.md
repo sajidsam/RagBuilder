@@ -8,8 +8,14 @@ Copy `.env.example` to `.env` inside `companybrain-automation/` and fill in your
 
 ```env
 PROVIDER=gemini
+FALLBACK_PROVIDER=
 GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=models/gemini-embedding-001
 GEMINI_API_KEY=your_gemini_api_key
+GROQ_MODEL=openai/gpt-oss-20b
+GROQ_API_KEY=
+OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free
+OPENROUTER_API_KEY=
 
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=postgres
@@ -58,6 +64,18 @@ On startup, FastAPI initializes the database schema and runs background auto-see
 - Google Sign-In uses `GET /auth/google/login?intent=login` (reusing the registered callback URI `http://localhost:8000/auth/google/callback`); Drive connector authorization uses `?intent=drive`.
 - Protected routes derive `owner` from the active session and filter PostgreSQL + Qdrant queries before the LLM sees context (`fixture` corpus remains readable in fixture mode; `drive` and `upload` docs are strictly isolated per owner).
 
+## LLM Providers & Fallback (as of 2026-12-31)
+
+Switch chat providers in `.env` with `PROVIDER=gemini|groq|openrouter` (no code changes needed). Optional `FALLBACK_PROVIDER` automatically handles chat failover if the primary provider fails. Embeddings remain on Gemini (`models/gemini-embedding-001`) because Groq has no embeddings endpoint and OpenRouter free embeddings are inconsistent.
+
+| Provider | Default Chat Model | Transport | Embeddings | Free-Tier Notes (2026-12-31) |
+| --- | --- | --- | --- | --- |
+| `gemini` | `gemini-3.5-flash-lite` | `langchain` (`init_chat_model`) | `models/gemini-embedding-001` (3072-d) | Chat & embeddings tested live; batched (`batch_size=25`) + PostgreSQL hash cache + 429 exponential backoff/jitter |
+| `groq` | `openai/gpt-oss-20b` | OpenAI-compatible HTTP (`httpx`) | Uses Gemini embeddings | Tested live; no embeddings endpoint; recommended fast chat fallback |
+| `openrouter` | `nvidia/nemotron-3.5-lightning:free` | OpenAI-compatible HTTP (`httpx`) | Uses Gemini embeddings | Tested live (`200 OK`); `google/gemma-4-*-it:free` returned upstream `429` on 2026-12-31; `:free` suffix required |
+
+Check active configuration (without exposing keys) at `GET /providers`.
+
 ## MCP Server Integration
 
 - **Server:** `mcp-server-fetch` (official Model Context Protocol reference server — free, no API key required)
@@ -97,6 +115,7 @@ docker compose down
 | `GET` | `/health` | Service health check |
 | `GET` | `/seed/status` | Background auto-seed status |
 | `GET` | `/mcp/status` | MCP server configuration status |
+| `GET` | `/providers` | Active/fallback LLM provider config status (no keys exposed) |
 | `POST` | `/auth/signup` | Create user account and issue session |
 | `POST` | `/auth/login` | Sign in with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear cookie |

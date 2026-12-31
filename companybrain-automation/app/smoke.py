@@ -9,13 +9,16 @@ from app.llm_client import LLMClient
 
 def main():
     client = LLMClient()
-    print(f"Calling Gemini ({client.model_name})...", flush=True)
+    print(f"Calling {client.provider} ({client.model_name})...", flush=True)
 
-    reply = client.chat("Tell me about one top rated movie/series released this month ")
-    print("Chat response:", reply)
+    reply = client.chat("Reply with one short sentence confirming you are online.")
+    print(f"Chat response ({client.last_provider}/{client.last_model}):", reply)
 
-    vectors = client.embed(["Test document chunk"])
-    print("Embedding vector length:", len(vectors[0]))
+    if client.embeddings is not None:
+        vectors = client.embed(["Test document chunk"])
+        print("Embedding vector length:", len(vectors[0]))
+    else:
+        print("Embeddings skipped: GEMINI_API_KEY is not set.")
 
 
 if __name__ == "__main__":

@@ -43,6 +43,7 @@ from app.ingest import (
     ingest_uploaded_file,
     start_background_seed,
 )
+from app.llm_client import get_provider_status
 from app.mcp_client import get_mcp_status
 from app.qa import answer_question
 from app.retriever import hybrid_search
@@ -155,6 +156,11 @@ def seed_status():
 @app.get("/mcp/status")
 def mcp_status():
     return get_mcp_status()
+
+
+@app.get("/providers")
+def providers_status():
+    return get_provider_status()
 
 
 @app.post("/auth/signup")

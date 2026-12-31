@@ -78,6 +78,7 @@ End-to-end RAG architecture for **Company Brain**:
 | `GET` | `/health` | Service health check (`{"status": "ok"}`) |
 | `GET` | `/seed/status` | Background auto-seed status |
 | `GET` | `/mcp/status` | MCP server configuration status (`mcp-server-fetch`) |
+| `GET` | `/providers` | Active/fallback LLM provider config status (no keys exposed) |
 | `POST` | `/auth/signup` | Create user account (hashed password) and issue session |
 | `POST` | `/auth/login` | Authenticate with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear `cb_session` cookie |
@@ -128,7 +129,7 @@ End-to-end RAG architecture for **Company Brain**:
 - **Backend / RAG API:** Python 3.12, FastAPI, Uvicorn, Pydantic, LangChain, `langchain-google-genai` (Gemini `gemini-3.5-flash-lite` + `models/gemini-embedding-001`), `langchain-qdrant`, Docling (`HybridChunker`, `RapidOCR`), `psycopg`, `httpx`, `google-api-python-client`
 - **Data Stores:** PostgreSQL 18 (`postgres:18-alpine`), Qdrant (`qdrant/qdrant:v1.20.3`)
 - **Containerization:** Docker, Docker Compose
-- **Upcoming:** `docs/eval-report.md` + `make eval`, Streamlit Ops Dashboard, Groq/OpenRouter provider options, `docs/architecture.md`
+- **Upcoming:** `docs/eval-report.md` + `make eval`, Streamlit Ops Dashboard, `docs/architecture.md`
 
 ---
 
@@ -201,8 +202,14 @@ RagBuilder/
 
 ```env
 PROVIDER=gemini
+FALLBACK_PROVIDER=
 GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=models/gemini-embedding-001
 GEMINI_API_KEY=your_api_key_here
+GROQ_MODEL=openai/gpt-oss-20b
+GROQ_API_KEY=
+OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free
+OPENROUTER_API_KEY=
 
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=postgres
