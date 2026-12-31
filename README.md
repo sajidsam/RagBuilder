@@ -55,6 +55,11 @@ End-to-end RAG architecture for **Company Brain**:
 - **Local & Google Drive Adapters (`app/source_adapter.py`)** — Uniform `SourceAdapter` interface for `LocalFolderAdapter` (`fixture`) and `GoogleDriveAdapter` (`drive`), with extension-based MIME fallback for `.xlsx`, `.pptx`, `.docx`, etc.
 - **Idempotent Indexing & Vector Cleanup (`app/ingest.py`, `app/vector_store.py`)** — Checksum comparison skips unchanged files, deletes stale Qdrant vectors when documents are updated or removed, batches Gemini embeddings (`batch_size=25`) with exponential backoff + jitter on HTTP `429`, caches embeddings by content hash in PostgreSQL, and auto-seeds on API startup.
 
+### MCP Integration (`mcp-server-fetch`)
+- **Official Free Third-Party Server:** Uses **`mcp-server-fetch`** (no API key required) connected through native **`langchain[mcp]` (`langchain.mcp.MCPAdapter`)** over `stdio` (`python -m mcp_server_fetch`).
+- **Safe `/ask` Tool Use:** Public `http(s)` URLs in a question trigger `fetch` (capped at `MCP_MAX_TOOL_CALLS=2`, loopback/private IPs blocked) and merge fetched web text into numbered context with `source_type: "mcp"`; internal doc questions bypass MCP with zero extra latency.
+- **Structured Logging:** Logs every MCP tool call as JSON (`server_name`, `tool_name`, `url`, `latency_ms`, `status`). Check status at `GET /mcp/status`.
+
 ### Web Interface (`companybrain-web/frontend`)
 - **Login / Sign Up (`/login`)** — Glass white modal card supporting Sign In, Create Account toggle, inline error handling, and Google Sign-In.
 - **Grounded Q&A (`/ask`)** — Messenger-style chat wired to live `POST /ask`, starter question chips, loading indicator, refusal badges, clickable citation chips, and a live **"How this answer was made"** sidebar (`vector_count`, `keyword_count`, `chunks_cited/retrieved`, `model`, `latency_ms`).
@@ -72,6 +77,7 @@ End-to-end RAG architecture for **Company Brain**:
 | --- | --- | --- |
 | `GET` | `/health` | Service health check (`{"status": "ok"}`) |
 | `GET` | `/seed/status` | Background auto-seed status |
+| `GET` | `/mcp/status` | MCP server configuration status (`mcp-server-fetch`) |
 | `POST` | `/auth/signup` | Create user account (hashed password) and issue session |
 | `POST` | `/auth/login` | Authenticate with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear `cb_session` cookie |
@@ -122,7 +128,7 @@ End-to-end RAG architecture for **Company Brain**:
 - **Backend / RAG API:** Python 3.12, FastAPI, Uvicorn, Pydantic, LangChain, `langchain-google-genai` (Gemini `gemini-3.5-flash-lite` + `models/gemini-embedding-001`), `langchain-qdrant`, Docling (`HybridChunker`, `RapidOCR`), `psycopg`, `httpx`, `google-api-python-client`
 - **Data Stores:** PostgreSQL 18 (`postgres:18-alpine`), Qdrant (`qdrant/qdrant:v1.20.3`)
 - **Containerization:** Docker, Docker Compose
-- **Upcoming:** MCP server integration, `eval/questions.csv` + `make eval` (`docs/eval-report.md`), Streamlit Ops Dashboard, Groq/OpenRouter provider options, `docs/architecture.md`
+- **Upcoming:** `docs/eval-report.md` + `make eval`, Streamlit Ops Dashboard, Groq/OpenRouter provider options, `docs/architecture.md`
 
 ---
 
@@ -162,6 +168,7 @@ RagBuilder/
 │   │   ├── ingest.py                # Fixture/Drive/upload ingestion, auto-seed, stale cleanup
 │   │   ├── llm_client.py            # Gemini chat & embeddings wrapper with 429 retry backoff
 │   │   ├── main.py                  # FastAPI routes (auth, docs, chunks, upload, search, ask)
+│   │   ├── mcp_client.py            # MCPAdapter client for mcp-server-fetch + tool call logs
 │   │   ├── parser.py                # Docling conversion, HybridChunker, checksums
 │   │   ├── qa.py                    # Grounded /ask pipeline with citation verification & refusal
 │   │   ├── retriever.py             # Hybrid search + Reciprocal Rank Fusion (RRF)
@@ -212,6 +219,12 @@ GDRIVE_TOKEN_FILE=/app/credentials/token.json
 
 QDRANT_URL=http://qdrant:6333
 QDRANT_COLLECTION=companybrain_chunks
+
+MCP_ENABLED=true
+MCP_SERVER_NAME=fetch
+MCP_MAX_TOOL_CALLS=2
+MCP_FETCH_COMMAND=
+MCP_FETCH_ARGS=-m mcp_server_fetch
 ```
 
 2. Start all services:

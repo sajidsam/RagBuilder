@@ -43,6 +43,7 @@ from app.ingest import (
     ingest_uploaded_file,
     start_background_seed,
 )
+from app.mcp_client import get_mcp_status
 from app.qa import answer_question
 from app.retriever import hybrid_search
 from app.source_adapter import (
@@ -149,6 +150,11 @@ def health():
 @app.get("/seed/status")
 def seed_status():
     return get_seed_status()
+
+
+@app.get("/mcp/status")
+def mcp_status():
+    return get_mcp_status()
 
 
 @app.post("/auth/signup")

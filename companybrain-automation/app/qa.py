@@ -4,6 +4,7 @@ import re
 import time
 
 from app.llm_client import LLMClient
+from app.mcp_client import extract_urls, fetch_urls_via_mcp, is_mcp_enabled
 from app.retriever import hybrid_search
 
 SYSTEM_PROMPT = (
@@ -140,8 +141,14 @@ def _verify_and_remap_citations(
     for orig_num in valid_nums:
         chunk = by_index[orig_num]
         doc_path = chunk.get("doc", "")
-        title = Path(doc_path).stem.replace("_", " ") if doc_path else chunk["source_id"]
-        citations.append({
+        source_type = chunk.get("source_type", "fixture")
+        if chunk.get("title"):
+            title = chunk["title"]
+        elif doc_path:
+            title = Path(doc_path).stem.replace("_", " ")
+        else:
+            title = chunk["source_id"]
+        citation_item = {
             "num": remap[orig_num],
             "doc_id": chunk["source_id"],
             "doc": doc_path,
@@ -151,12 +158,15 @@ def _verify_and_remap_citations(
             "headings": list(chunk.get("headings") or []),
             "snippet": chunk["snippet"],
             "chunk_id": chunk["chunk_id"],
-            "source_type": chunk.get("source_type", "fixture"),
+            "source_type": source_type,
             "mime": chunk.get("mime", ""),
             "owner": chunk.get("owner", "default"),
             "score": chunk.get("score"),
             "verified": True,
-        })
+        }
+        if chunk.get("url"):
+            citation_item["url"] = chunk["url"]
+        citations.append(citation_item)
 
     return rewritten_answer, citations, False, rejected_count
 
@@ -186,7 +196,18 @@ def answer_question(
         date_to=date_to,
         include_fixture=include_fixture,
     )
-    chunks = search_res.get("results") or []
+    chunks = list(search_res.get("results") or [])
+    mcp_tool_calls: list[dict] = []
+    mcp_server_name: str | None = None
+
+    urls = extract_urls(cleaned_q) if is_mcp_enabled() else []
+    if urls:
+        mcp_res = fetch_urls_via_mcp(urls)
+        mcp_server_name = mcp_res.get("server_name")
+        mcp_tool_calls = mcp_res.get("tool_calls") or []
+        mcp_chunks = mcp_res.get("chunks") or []
+        if mcp_chunks:
+            chunks = mcp_chunks + chunks
 
     if not chunks:
         latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -201,6 +222,7 @@ def answer_question(
             "latency_ms": latency_ms,
             "retrieved_chunk_ids": [],
             "citation_count": 0,
+            "mcp_tool_calls": mcp_tool_calls,
             "refused": True,
         }
         print(json.dumps(log_entry), flush=True)
@@ -222,6 +244,8 @@ def answer_question(
                 "model": "none",
                 "latency_ms": latency_ms,
                 "owner_filter": owner or "all",
+                "mcp_server": mcp_server_name,
+                "mcp_calls": len(mcp_tool_calls),
             },
         }
 
@@ -250,6 +274,7 @@ def answer_question(
         "retrieved_chunk_ids": [ch["chunk_id"] for ch in chunks],
         "citation_count": len(citations),
         "rejected_citations": rejected_count,
+        "mcp_tool_calls": mcp_tool_calls,
         "refused": refused,
     }
     print(json.dumps(log_entry), flush=True)
@@ -272,5 +297,7 @@ def answer_question(
             "model": llm.model_name,
             "latency_ms": latency_ms,
             "owner_filter": owner or "all",
+            "mcp_server": mcp_server_name,
+            "mcp_calls": len(mcp_tool_calls),
         },
     }

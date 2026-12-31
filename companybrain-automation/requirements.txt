@@ -1,4 +1,4 @@
-langchain==1.5.2
+langchain[mcp]==1.5.2
 langchain-google-genai==4.5.3
 python-dotenv==1.2.4
 fastapi==0.165.0
@@ -13,3 +13,4 @@ google-auth-oauthlib
 psycopg[binary]
 qdrant-client
 langchain-qdrant
+mcp-server-fetch

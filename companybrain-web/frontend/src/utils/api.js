@@ -70,6 +70,9 @@ export async function fetchDocumentChunks(sourceId, page) {
 
 export function getOriginalDocumentUrl(citation) {
   if (!citation?.doc_id) return ''
+  if (citation.source_type === 'mcp' && /^https?:\/\//i.test(citation.url || citation.doc_id)) {
+    return citation.url || citation.doc_id
+  }
   if (citation.source_type === 'drive' && citation.doc_id.startsWith('drive:')) {
     const driveFileId = citation.doc_id.slice('drive:'.length)
     return `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`

@@ -26,6 +26,12 @@ GDRIVE_TOKEN_FILE=/app/credentials/token.json
 
 QDRANT_URL=http://qdrant:6333
 QDRANT_COLLECTION=companybrain_chunks
+
+MCP_ENABLED=true
+MCP_SERVER_NAME=fetch
+MCP_MAX_TOOL_CALLS=2
+MCP_FETCH_COMMAND=
+MCP_FETCH_ARGS=-m mcp_server_fetch
 ```
 
 ## Run with Docker
@@ -51,6 +57,14 @@ On startup, FastAPI initializes the database schema and runs background auto-see
 - Sessions are stored as SHA-256 hashes in PostgreSQL (`sessions`) and accepted via HttpOnly `cb_session` cookie or `Authorization: Bearer <token>`.
 - Google Sign-In uses `GET /auth/google/login?intent=login` (reusing the registered callback URI `http://localhost:8000/auth/google/callback`); Drive connector authorization uses `?intent=drive`.
 - Protected routes derive `owner` from the active session and filter PostgreSQL + Qdrant queries before the LLM sees context (`fixture` corpus remains readable in fixture mode; `drive` and `upload` docs are strictly isolated per owner).
+
+## MCP Server Integration
+
+- **Server:** `mcp-server-fetch` (official Model Context Protocol reference server — free, no API key required)
+- **Client:** Native `langchain[mcp]` (`langchain.mcp.MCPAdapter`) over `stdio` using the existing Python 3.12 runtime (`python -m mcp_server_fetch`)
+- **Usage from `/ask`:** When a question contains public `http://` or `https://` URL(s), `/ask` dynamically loads MCP tools, calls `fetch` (capped at `MCP_MAX_TOOL_CALLS`, default `2`), blocks localhost/private IPs, and merges the fetched page text with RAG chunks for grounded cited answers (`source_type: "mcp"`). Normal internal-document questions skip MCP completely with zero overhead.
+- **Tool call logging:** Every MCP tool call emits a single-line JSON log to stdout with `server_name`, `tool_name`, `url`, `latency_ms`, and `status` (`ok` / `error`).
+- **Setup:** Installed automatically via `requirements.txt` when building the Docker image (`docker compose up -d --build`). Check config anytime at `GET /mcp/status`.
 
 ## Useful Commands
 
@@ -82,6 +96,7 @@ docker compose down
 | --- | --- | --- |
 | `GET` | `/health` | Service health check |
 | `GET` | `/seed/status` | Background auto-seed status |
+| `GET` | `/mcp/status` | MCP server configuration status |
 | `POST` | `/auth/signup` | Create user account and issue session |
 | `POST` | `/auth/login` | Sign in with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear cookie |
