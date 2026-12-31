@@ -87,6 +87,24 @@ def init_db() -> None:
         ");"
         "CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id);"
         "CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at);"
+        "CREATE TABLE IF NOT EXISTS query_logs ("
+        " trace_id TEXT PRIMARY KEY,"
+        " question TEXT NOT NULL,"
+        " owner TEXT NOT NULL DEFAULT 'default',"
+        " latency_ms DOUBLE PRECISION NOT NULL,"
+        " token_count INTEGER NOT NULL DEFAULT 0,"
+        " model TEXT NOT NULL DEFAULT '',"
+        " provider TEXT NOT NULL DEFAULT '',"
+        " retrieved_chunk_ids TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],"
+        " citation_count INTEGER NOT NULL DEFAULT 0,"
+        " missing_citation BOOLEAN NOT NULL DEFAULT FALSE,"
+        " refused BOOLEAN NOT NULL DEFAULT FALSE,"
+        " rate_limit_hits INTEGER NOT NULL DEFAULT 0,"
+        " error_code TEXT,"
+        " created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+        ");"
+        "CREATE INDEX IF NOT EXISTS idx_query_logs_created_at ON query_logs (created_at DESC);"
+        "CREATE INDEX IF NOT EXISTS idx_query_logs_provider ON query_logs (provider);"
     )
     with get_connection() as conn:
         with conn.transaction():
@@ -527,3 +545,68 @@ def delete_session(token_hash: str) -> None:
     with get_connection() as conn:
         with conn.transaction():
             conn.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash,))
+
+
+def insert_query_log(entry: dict) -> None:
+    sql = (
+        "INSERT INTO query_logs ("
+        " trace_id, question, owner, latency_ms, token_count, model, provider,"
+        " retrieved_chunk_ids, citation_count, missing_citation, refused,"
+        " rate_limit_hits, error_code"
+        ") VALUES ("
+        " %(trace_id)s, %(question)s, %(owner)s, %(latency_ms)s, %(token_count)s,"
+        " %(model)s, %(provider)s, %(retrieved_chunk_ids)s, %(citation_count)s,"
+        " %(missing_citation)s, %(refused)s, %(rate_limit_hits)s, %(error_code)s"
+        ") ON CONFLICT (trace_id) DO NOTHING"
+    )
+    with get_connection() as conn:
+        with conn.transaction():
+            conn.execute(sql, entry)
+
+
+def get_ops_summary(limit: int = 50) -> dict:
+    recent_sql = (
+        "SELECT trace_id, question, owner, latency_ms, token_count, model, provider,"
+        " array_length(retrieved_chunk_ids, 1) AS retrieval_count,"
+        " retrieved_chunk_ids, citation_count, missing_citation, refused,"
+        " rate_limit_hits, error_code, created_at"
+        " FROM query_logs"
+        " ORDER BY created_at DESC"
+        " LIMIT %s"
+    )
+    stats_sql = (
+        "SELECT COUNT(*) AS total_questions,"
+        " COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY latency_ms), 0) AS p50_latency_ms,"
+        " COALESCE(AVG(token_count), 0) AS avg_tokens,"
+        " COALESCE(AVG(COALESCE(array_length(retrieved_chunk_ids, 1), 0)), 0) AS avg_retrieval_count,"
+        " COALESCE(SUM(CASE WHEN missing_citation THEN 1 ELSE 0 END), 0) AS missing_citation_count,"
+        " COALESCE(SUM(rate_limit_hits), 0) AS total_429_count"
+        " FROM (SELECT * FROM query_logs ORDER BY created_at DESC LIMIT %s) AS recent"
+    )
+    provider_sql = (
+        "SELECT provider,"
+        " COUNT(*) AS api_calls,"
+        " COALESCE(SUM(rate_limit_hits), 0) AS rate_limit_429,"
+        " COALESCE(SUM(CASE WHEN error_code IS NOT NULL THEN 1 ELSE 0 END), 0) AS error_count"
+        " FROM (SELECT * FROM query_logs ORDER BY created_at DESC LIMIT %s) AS recent"
+        " WHERE provider <> ''"
+        " GROUP BY provider"
+        " ORDER BY api_calls DESC"
+    )
+    with get_connection() as conn:
+        recent = conn.execute(recent_sql, (limit,)).fetchall()
+        stats = conn.execute(stats_sql, (limit,)).fetchone() or {}
+        providers = conn.execute(provider_sql, (limit,)).fetchall()
+    for row in recent:
+        if row.get("retrieval_count") is None:
+            row["retrieval_count"] = 0
+    return {
+        "total_questions": int(stats.get("total_questions") or 0),
+        "p50_latency_ms": round(float(stats.get("p50_latency_ms") or 0), 1),
+        "avg_tokens": round(float(stats.get("avg_tokens") or 0), 1),
+        "avg_retrieval_count": round(float(stats.get("avg_retrieval_count") or 0), 2),
+        "missing_citation_count": int(stats.get("missing_citation_count") or 0),
+        "total_429_count": int(stats.get("total_429_count") or 0),
+        "providers": providers,
+        "recent_questions": recent,
+    }

@@ -135,3 +135,7 @@ export async function fetchGoogleAuthStatus() {
 export async function fetchSeedStatus() {
   return requestJson('/seed/status')
 }
+
+export async function fetchOpsSummary(limit = 50) {
+  return requestJson(`/ops/summary?limit=${limit}`)
+}

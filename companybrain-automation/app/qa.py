@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 import re
 import time
+import uuid
 
+from app.db import insert_query_log
 from app.llm_client import LLMClient
 from app.mcp_client import extract_urls, fetch_urls_via_mcp, is_mcp_enabled
 from app.retriever import hybrid_search
@@ -171,6 +173,46 @@ def _verify_and_remap_citations(
     return rewritten_answer, citations, False, rejected_count
 
 
+def _emit_query_log(log_entry: dict) -> None:
+    print(json.dumps(log_entry), flush=True)
+    db_entry = {
+        "trace_id": log_entry["trace_id"],
+        "question": log_entry["question"],
+        "owner": log_entry.get("owner") or "default",
+        "latency_ms": float(log_entry["latency_ms"]),
+        "token_count": int(log_entry.get("token_count") or 0),
+        "model": str(log_entry.get("model") or ""),
+        "provider": str(log_entry.get("provider") or ""),
+        "retrieved_chunk_ids": list(log_entry.get("retrieved_chunk_ids") or []),
+        "citation_count": int(log_entry.get("citation_count") or 0),
+        "missing_citation": bool(
+            (not log_entry.get("refused"))
+            and int(log_entry.get("citation_count") or 0) == 0
+        ),
+        "refused": bool(log_entry.get("refused")),
+        "rate_limit_hits": int(log_entry.get("rate_limit_hits") or 0),
+        "error_code": log_entry.get("error_code"),
+    }
+    try:
+        insert_query_log(db_entry)
+    except Exception as exc:
+        print(
+            json.dumps({"event": "query_log_error", "trace_id": log_entry["trace_id"], "error": str(exc)}),
+            flush=True,
+        )
+
+
+def _extract_error_code(exc: Exception) -> str:
+    text = str(exc)
+    if "429" in text or "rate limit" in text.lower() or "resource_exhausted" in text.lower():
+        return "429"
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if status_code:
+        return str(status_code)
+    return type(exc).__name__
+
+
 def answer_question(
     question: str,
     limit: int = 5,
@@ -185,119 +227,164 @@ def answer_question(
     if not cleaned_q:
         raise ValueError("Question cannot be empty.")
 
+    trace_id = uuid.uuid4().hex[:16]
     started = time.perf_counter()
-    search_res = hybrid_search(
-        query=cleaned_q,
-        limit=limit,
-        owner=owner,
-        mime=mime,
-        folder=folder,
-        date_from=date_from,
-        date_to=date_to,
-        include_fixture=include_fixture,
-    )
-    chunks = list(search_res.get("results") or [])
+    chunks: list[dict] = []
     mcp_tool_calls: list[dict] = []
     mcp_server_name: str | None = None
+    llm: LLMClient | None = None
 
-    urls = extract_urls(cleaned_q) if is_mcp_enabled() else []
-    if urls:
-        mcp_res = fetch_urls_via_mcp(urls)
-        mcp_server_name = mcp_res.get("server_name")
-        mcp_tool_calls = mcp_res.get("tool_calls") or []
-        mcp_chunks = mcp_res.get("chunks") or []
-        if mcp_chunks:
-            chunks = mcp_chunks + chunks
-
-    if not chunks:
-        latency_ms = round((time.perf_counter() - started) * 1000, 1)
-        answer_text = (
-            "No access or no matching passages were found for this user."
-            if owner
-            else "I do not know. No matching passages were found in the indexed documents."
+    try:
+        search_res = hybrid_search(
+            query=cleaned_q,
+            limit=limit,
+            owner=owner,
+            mime=mime,
+            folder=folder,
+            date_from=date_from,
+            date_to=date_to,
+            include_fixture=include_fixture,
         )
+        chunks = list(search_res.get("results") or [])
+
+        urls = extract_urls(cleaned_q) if is_mcp_enabled() else []
+        if urls:
+            mcp_res = fetch_urls_via_mcp(urls)
+            mcp_server_name = mcp_res.get("server_name")
+            mcp_tool_calls = mcp_res.get("tool_calls") or []
+            mcp_chunks = mcp_res.get("chunks") or []
+            if mcp_chunks:
+                chunks = mcp_chunks + chunks
+
+        if not chunks:
+            latency_ms = round((time.perf_counter() - started) * 1000, 1)
+            answer_text = (
+                "No access or no matching passages were found for this user."
+                if owner
+                else "I do not know. No matching passages were found in the indexed documents."
+            )
+            log_entry = {
+                "event": "ask",
+                "trace_id": trace_id,
+                "question": cleaned_q,
+                "owner": owner or "default",
+                "latency_ms": latency_ms,
+                "token_count": 0,
+                "provider": "none",
+                "model": "none",
+                "retrieved_chunk_ids": [],
+                "citation_count": 0,
+                "rejected_citations": 0,
+                "mcp_tool_calls": mcp_tool_calls,
+                "rate_limit_hits": 0,
+                "error_code": None,
+                "refused": True,
+            }
+            _emit_query_log(log_entry)
+            return {
+                "trace_id": trace_id,
+                "question": cleaned_q,
+                "answer": answer_text,
+                "refused": True,
+                "citations": [],
+                "retrieved_count": 0,
+                "rejected_citations": 0,
+                "meta": {
+                    "trace_id": trace_id,
+                    "retrieval": "dense + keyword",
+                    "fusion": "RRF",
+                    "vector_count": search_res.get("vector_count", 0),
+                    "keyword_count": search_res.get("keyword_count", 0),
+                    "chunks_retrieved": 0,
+                    "chunks_cited": 0,
+                    "token_count": 0,
+                    "provider": "none",
+                    "model": "none",
+                    "latency_ms": latency_ms,
+                    "owner_filter": owner or "all",
+                    "mcp_server": mcp_server_name,
+                    "mcp_calls": len(mcp_tool_calls),
+                },
+            }
+
+        by_index = {idx: chunk for idx, chunk in enumerate(chunks, start=1)}
+        context_text = _format_context(chunks)
+        prompt = f"Question: {cleaned_q}\n\nContext chunks:\n{context_text}"
+
+        llm = LLMClient()
+        raw_reply = llm.chat(prompt=prompt, system_prompt=SYSTEM_PROMPT)
+        parsed = _parse_llm_payload(raw_reply)
+
+        answer_text, citations, refused, rejected_count = _verify_and_remap_citations(
+            answer_text=parsed["answer"],
+            cited_sources=parsed["cited_sources"],
+            by_index=by_index,
+            refused=parsed["refused"],
+        )
+
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
         log_entry = {
             "event": "ask",
+            "trace_id": trace_id,
             "question": cleaned_q,
+            "owner": owner or "default",
             "latency_ms": latency_ms,
-            "retrieved_chunk_ids": [],
-            "citation_count": 0,
+            "token_count": llm.last_token_count,
+            "provider": llm.last_provider,
+            "model": llm.last_model,
+            "retrieved_chunk_ids": [ch["chunk_id"] for ch in chunks],
+            "citation_count": len(citations),
+            "rejected_citations": rejected_count,
             "mcp_tool_calls": mcp_tool_calls,
-            "refused": True,
+            "rate_limit_hits": llm.last_rate_limit_hits,
+            "error_code": None,
+            "refused": refused,
         }
-        print(json.dumps(log_entry), flush=True)
+        _emit_query_log(log_entry)
+
         return {
+            "trace_id": trace_id,
             "question": cleaned_q,
             "answer": answer_text,
-            "refused": True,
-            "citations": [],
-            "retrieved_count": 0,
-            "rejected_citations": 0,
+            "refused": refused,
+            "citations": citations,
+            "retrieved_count": len(chunks),
+            "rejected_citations": rejected_count,
             "meta": {
+                "trace_id": trace_id,
                 "retrieval": "dense + keyword",
                 "fusion": "RRF",
                 "vector_count": search_res.get("vector_count", 0),
                 "keyword_count": search_res.get("keyword_count", 0),
-                "chunks_retrieved": 0,
-                "chunks_cited": 0,
-                "provider": "none",
-                "model": "none",
+                "chunks_retrieved": len(chunks),
+                "chunks_cited": len(citations),
+                "token_count": llm.last_token_count,
+                "provider": llm.last_provider,
+                "model": llm.last_model,
                 "latency_ms": latency_ms,
                 "owner_filter": owner or "all",
                 "mcp_server": mcp_server_name,
                 "mcp_calls": len(mcp_tool_calls),
             },
         }
-
-    by_index = {idx: chunk for idx, chunk in enumerate(chunks, start=1)}
-    context_text = _format_context(chunks)
-    prompt = f"Question: {cleaned_q}\n\nContext chunks:\n{context_text}"
-
-    llm = LLMClient()
-    raw_reply = llm.chat(prompt=prompt, system_prompt=SYSTEM_PROMPT)
-    parsed = _parse_llm_payload(raw_reply)
-
-    answer_text, citations, refused, rejected_count = _verify_and_remap_citations(
-        answer_text=parsed["answer"],
-        cited_sources=parsed["cited_sources"],
-        by_index=by_index,
-        refused=parsed["refused"],
-    )
-
-    latency_ms = round((time.perf_counter() - started) * 1000, 1)
-    log_entry = {
-        "event": "ask",
-        "question": cleaned_q,
-        "latency_ms": latency_ms,
-        "provider": llm.last_provider,
-        "model": llm.last_model,
-        "retrieved_chunk_ids": [ch["chunk_id"] for ch in chunks],
-        "citation_count": len(citations),
-        "rejected_citations": rejected_count,
-        "mcp_tool_calls": mcp_tool_calls,
-        "refused": refused,
-    }
-    print(json.dumps(log_entry), flush=True)
-
-    return {
-        "question": cleaned_q,
-        "answer": answer_text,
-        "refused": refused,
-        "citations": citations,
-        "retrieved_count": len(chunks),
-        "rejected_citations": rejected_count,
-        "meta": {
-            "retrieval": "dense + keyword",
-            "fusion": "RRF",
-            "vector_count": search_res.get("vector_count", 0),
-            "keyword_count": search_res.get("keyword_count", 0),
-            "chunks_retrieved": len(chunks),
-            "chunks_cited": len(citations),
-            "provider": llm.last_provider,
-            "model": llm.last_model,
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        error_code = _extract_error_code(exc)
+        _emit_query_log({
+            "event": "ask",
+            "trace_id": trace_id,
+            "question": cleaned_q,
+            "owner": owner or "default",
             "latency_ms": latency_ms,
-            "owner_filter": owner or "all",
-            "mcp_server": mcp_server_name,
-            "mcp_calls": len(mcp_tool_calls),
-        },
-    }
+            "token_count": llm.last_token_count if llm else 0,
+            "provider": llm.last_provider if llm else "",
+            "model": llm.last_model if llm else "",
+            "retrieved_chunk_ids": [ch["chunk_id"] for ch in chunks],
+            "citation_count": 0,
+            "rejected_citations": 0,
+            "mcp_tool_calls": mcp_tool_calls,
+            "rate_limit_hits": (llm.last_rate_limit_hits if llm else (1 if error_code == "429" else 0)),
+            "error_code": error_code,
+            "refused": False,
+        })
+        raise

@@ -29,12 +29,20 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     return "429" in text or "resource_exhausted" in text or "rate limit" in text
 
 
-def _retry_with_backoff(fn, max_attempts: int = 5, base_delay: float = 1.5):
+def _retry_with_backoff(
+    fn,
+    max_attempts: int = 5,
+    base_delay: float = 1.5,
+    on_rate_limit=None,
+):
     for attempt in range(max_attempts):
         try:
             return fn()
         except Exception as exc:
-            if attempt == max_attempts - 1 or not _is_rate_limit_error(exc):
+            is_rl = _is_rate_limit_error(exc)
+            if is_rl and on_rate_limit is not None:
+                on_rate_limit()
+            if attempt == max_attempts - 1 or not is_rl:
                 raise
             delay = base_delay * (2 ** attempt) + random.uniform(0.0, 0.75)
             time.sleep(delay)
@@ -57,7 +65,7 @@ def _chat_openai_compatible(
     prompt: str,
     system_prompt: str | None = None,
     timeout: float = 30.0,
-) -> str:
+) -> tuple[str, int, int]:
     messages: list[dict[str, str]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
@@ -71,8 +79,13 @@ def _chat_openai_compatible(
         "model": model_name,
         "messages": messages,
     }
+    rate_limit_hits = 0
 
-    def _call() -> str:
+    def _on_rl() -> None:
+        nonlocal rate_limit_hits
+        rate_limit_hits += 1
+
+    def _call() -> tuple[str, int]:
         resp = httpx.post(url, headers=headers, json=payload, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
@@ -80,9 +93,16 @@ def _chat_openai_compatible(
         if not choices:
             raise RuntimeError(f"Empty choices returned by {url}")
         content = (choices[0].get("message") or {}).get("content")
-        return content if isinstance(content, str) else str(content or "")
+        text = content if isinstance(content, str) else str(content or "")
+        usage = data.get("usage") or {}
+        tokens = int(
+            usage.get("total_tokens")
+            or (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
+        )
+        return text, tokens
 
-    return _retry_with_backoff(_call)
+    text, tokens = _retry_with_backoff(_call, on_rate_limit=_on_rl)
+    return text, tokens, rate_limit_hits
 
 
 def get_provider_status() -> dict:
@@ -156,19 +176,35 @@ class LLMClient:
         )
         self.last_provider = self.provider
         self.last_model = self.model_name
+        self.last_token_count = 0
+        self.last_rate_limit_hits = 0
 
-    def _chat_primary(self, prompt: str, system_prompt: str | None = None) -> str:
+    def _chat_primary(self, prompt: str, system_prompt: str | None = None) -> tuple[str, int, int]:
         if self.provider == "gemini":
             messages = []
             if system_prompt:
                 messages.append(SystemMessage(content=system_prompt))
             messages.append(HumanMessage(content=prompt))
-            response = _retry_with_backoff(lambda: self.llm.invoke(messages))
+            rate_limit_hits = 0
+
+            def _on_rl() -> None:
+                nonlocal rate_limit_hits
+                rate_limit_hits += 1
+
+            response = _retry_with_backoff(
+                lambda: self.llm.invoke(messages),
+                on_rate_limit=_on_rl,
+            )
+            usage = getattr(response, "usage_metadata", None) or {}
+            tokens = int(
+                usage.get("total_tokens")
+                or (int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
+            ) if isinstance(usage, dict) else 0
             if getattr(response, "text", None):
-                return response.text
+                return response.text, tokens, rate_limit_hits
             if isinstance(response.content, str):
-                return response.content
-            return str(response.content)
+                return response.content, tokens, rate_limit_hits
+            return str(response.content), tokens, rate_limit_hits
 
         return _chat_openai_compatible(
             url=self.chat_url,
@@ -180,11 +216,14 @@ class LLMClient:
 
     def chat(self, prompt: str, system_prompt: str | None = None) -> str:
         try:
-            reply = self._chat_primary(prompt, system_prompt=system_prompt)
+            reply, tokens, rl_hits = self._chat_primary(prompt, system_prompt=system_prompt)
             self.last_provider = self.provider
             self.last_model = self.model_name
+            self.last_token_count = tokens
+            self.last_rate_limit_hits = rl_hits
             return reply
-        except Exception:
+        except Exception as exc:
+            first_rl = 1 if _is_rate_limit_error(exc) else 0
             fallback = (os.getenv("FALLBACK_PROVIDER") or "").strip().lower()
             if (
                 fallback in SUPPORTED_PROVIDERS
@@ -192,10 +231,13 @@ class LLMClient:
                 and _has_key(fallback)
             ):
                 fb_client = LLMClient(provider=fallback)
-                reply = fb_client._chat_primary(prompt, system_prompt=system_prompt)
+                reply, tokens, rl_hits = fb_client._chat_primary(prompt, system_prompt=system_prompt)
                 self.last_provider = fb_client.provider
                 self.last_model = fb_client.model_name
+                self.last_token_count = tokens
+                self.last_rate_limit_hits = first_rl + rl_hits
                 return reply
+            self.last_rate_limit_hits = first_rl
             raise
 
     def _require_embeddings(self) -> GoogleGenerativeAIEmbeddings:

@@ -27,6 +27,7 @@ from app.db import (
     delete_session,
     get_document_by_source_id,
     get_document_chunks,
+    get_ops_summary,
     get_user_by_email,
     init_db,
     is_document_accessible,
@@ -161,6 +162,14 @@ def mcp_status():
 @app.get("/providers")
 def providers_status():
     return get_provider_status()
+
+
+@app.get("/ops/summary")
+def ops_summary(
+    limit: int = Query(default=50, ge=1, le=200),
+    _: dict = Depends(get_current_user),
+):
+    return get_ops_summary(limit=limit)
 
 
 @app.post("/auth/signup")

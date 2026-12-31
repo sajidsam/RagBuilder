@@ -75,6 +75,25 @@ services:
       - "3000:80"
     restart: unless-stopped
 
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: companybrain-dashboard
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-companybrain}
+    volumes:
+      - ./dashboard/app.py:/app/app.py
+    restart: unless-stopped
+
 volumes:
   docling_cache:
   postgres_data:
