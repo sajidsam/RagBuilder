@@ -10,6 +10,7 @@ services:
       - "5432:5432"
     env_file:
       - path: .env
+        required: false
     volumes:
       - postgres_data:/var/lib/postgresql/18/docker
     healthcheck:
