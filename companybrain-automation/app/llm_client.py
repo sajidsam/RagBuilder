@@ -1,10 +1,10 @@
 import os
-from pathlib import Path
 import random
 import time
+from pathlib import Path
 
-from dotenv import load_dotenv
 import httpx
+from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -44,7 +44,7 @@ def _retry_with_backoff(
                 on_rate_limit()
             if attempt == max_attempts - 1 or not is_rl:
                 raise
-            delay = base_delay * (2 ** attempt) + random.uniform(0.0, 0.75)
+            delay = base_delay * (2**attempt) + random.uniform(0.0, 0.75)
             time.sleep(delay)
 
 
@@ -122,9 +122,7 @@ def get_provider_status() -> dict:
             "groq": (os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL).strip(),
             "openrouter": (os.getenv("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL).strip(),
         },
-        "embedding_model": (
-            os.getenv("GEMINI_EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL
-        ).strip(),
+        "embedding_model": (os.getenv("GEMINI_EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL).strip(),
     }
 
 
@@ -164,15 +162,11 @@ class LLMClient:
             self.api_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
             if not self.api_key:
                 raise RuntimeError(f"Missing OPENROUTER_API_KEY. Checked {ENV_PATH}")
-            self.model_name = (
-                os.getenv("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL
-            ).strip()
+            self.model_name = (os.getenv("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL).strip()
             self.chat_url = OPENROUTER_CHAT_URL
 
         self.embeddings = (
-            GoogleGenerativeAIEmbeddings(model=self.embedding_model)
-            if _has_key("gemini")
-            else None
+            GoogleGenerativeAIEmbeddings(model=self.embedding_model) if _has_key("gemini") else None
         )
         self.last_provider = self.provider
         self.last_model = self.model_name
@@ -196,10 +190,14 @@ class LLMClient:
                 on_rate_limit=_on_rl,
             )
             usage = getattr(response, "usage_metadata", None) or {}
-            tokens = int(
-                usage.get("total_tokens")
-                or (int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
-            ) if isinstance(usage, dict) else 0
+            tokens = (
+                int(
+                    usage.get("total_tokens")
+                    or (int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
+                )
+                if isinstance(usage, dict)
+                else 0
+            )
             if getattr(response, "text", None):
                 return response.text, tokens, rate_limit_hits
             if isinstance(response.content, str):
@@ -225,13 +223,11 @@ class LLMClient:
         except Exception as exc:
             first_rl = 1 if _is_rate_limit_error(exc) else 0
             fallback = (os.getenv("FALLBACK_PROVIDER") or "").strip().lower()
-            if (
-                fallback in SUPPORTED_PROVIDERS
-                and fallback != self.provider
-                and _has_key(fallback)
-            ):
+            if fallback in SUPPORTED_PROVIDERS and fallback != self.provider and _has_key(fallback):
                 fb_client = LLMClient(provider=fallback)
-                reply, tokens, rl_hits = fb_client._chat_primary(prompt, system_prompt=system_prompt)
+                reply, tokens, rl_hits = fb_client._chat_primary(
+                    prompt, system_prompt=system_prompt
+                )
                 self.last_provider = fb_client.provider
                 self.last_model = fb_client.model_name
                 self.last_token_count = tokens
@@ -276,6 +272,4 @@ class LLMClient:
         task_type: str | None = "RETRIEVAL_QUERY",
     ) -> list[float]:
         embeddings = self._require_embeddings()
-        return _retry_with_backoff(
-            lambda: embeddings.embed_query(text, task_type=task_type)
-        )
+        return _retry_with_backoff(lambda: embeddings.embed_query(text, task_type=task_type))

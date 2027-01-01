@@ -130,7 +130,11 @@ async def _fetch_urls_async(urls: list[str], max_length: int = 4000) -> dict:
     async with MCPAdapter(build_mcp_config()) as adapter:
         tools = await adapter.list_tools()
         fetch_tool = next(
-            (t for t in tools if t.name == "fetch" or t.name.endswith("_fetch") or t.name.endswith("fetch")),
+            (
+                t
+                for t in tools
+                if t.name == "fetch" or t.name.endswith("_fetch") or t.name.endswith("fetch")
+            ),
             None,
         )
         if fetch_tool is None:
@@ -152,9 +156,7 @@ async def _fetch_urls_async(urls: list[str], max_length: int = 4000) -> dict:
         for idx, url in enumerate(targets, start=1):
             started = time.perf_counter()
             try:
-                raw_result = await fetch_tool.ainvoke(
-                    {"url": url, "max_length": max_length}
-                )
+                raw_result = await fetch_tool.ainvoke({"url": url, "max_length": max_length})
                 latency_ms = (time.perf_counter() - started) * 1000
                 text = _stringify_tool_result(raw_result)
                 entry = _log_mcp_call(
@@ -167,21 +169,23 @@ async def _fetch_urls_async(urls: list[str], max_length: int = 4000) -> dict:
                 tool_calls.append(entry)
                 if text:
                     host = urlparse(url).netloc or url
-                    chunks.append({
-                        "chunk_id": f"mcp:{server_name}:{idx}",
-                        "source_id": url,
-                        "doc": url,
-                        "title": f"Web: {host}",
-                        "url": url,
-                        "page": 1,
-                        "pages": [1],
-                        "headings": [f"MCP {server_name}"],
-                        "snippet": text[:max_length],
-                        "mime": "text/html",
-                        "owner": "mcp",
-                        "source_type": "mcp",
-                        "score": None,
-                    })
+                    chunks.append(
+                        {
+                            "chunk_id": f"mcp:{server_name}:{idx}",
+                            "source_id": url,
+                            "doc": url,
+                            "title": f"Web: {host}",
+                            "url": url,
+                            "page": 1,
+                            "pages": [1],
+                            "headings": [f"MCP {server_name}"],
+                            "snippet": text[:max_length],
+                            "mime": "text/html",
+                            "owner": "mcp",
+                            "source_type": "mcp",
+                            "score": None,
+                        }
+                    )
             except Exception as exc:
                 latency_ms = (time.perf_counter() - started) * 1000
                 entry = _log_mcp_call(

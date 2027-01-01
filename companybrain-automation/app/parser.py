@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+
 from docling.chunking import HybridChunker
 from docling.document_converter import DocumentConverter
 from docling_core.transforms.chunker.hierarchical_chunker import (
@@ -102,28 +103,26 @@ def chunk_document(
         if not text:
             continue
         chunk_index = len(chunks)
-        pages = sorted({
-            prov.page_no
-            for item in chunk.meta.doc_items
-            for prov in item.prov
-        })
-        chunks.append({
-            "chunk_id": build_chunk_id(source_type, source_path, checksum, chunk_index),
-            "text": text,
-            "chunk_index": chunk_index,
-            "page": pages[0] if pages else 1,
-            "pages": pages or [1],
-            "headings": list(chunk.meta.headings or []),
-            "source": source_path,
-            "source_type": source_type,
-            "source_id": doc_meta.source_id if doc_meta else f"fixture:{source_path}",
-            "drive_file_id": doc_meta.drive_file_id if doc_meta else None,
-            "revision": doc_meta.revision if doc_meta else "",
-            "mime": doc_meta.mime if doc_meta else "",
-            "owner": doc_meta.owner if doc_meta else "fixture",
-            "acl": list(doc_meta.acl) if doc_meta else ["fixture"],
-            "checksum": checksum,
-        })
+        pages = sorted({prov.page_no for item in chunk.meta.doc_items for prov in item.prov})
+        chunks.append(
+            {
+                "chunk_id": build_chunk_id(source_type, source_path, checksum, chunk_index),
+                "text": text,
+                "chunk_index": chunk_index,
+                "page": pages[0] if pages else 1,
+                "pages": pages or [1],
+                "headings": list(chunk.meta.headings or []),
+                "source": source_path,
+                "source_type": source_type,
+                "source_id": doc_meta.source_id if doc_meta else f"fixture:{source_path}",
+                "drive_file_id": doc_meta.drive_file_id if doc_meta else None,
+                "revision": doc_meta.revision if doc_meta else "",
+                "mime": doc_meta.mime if doc_meta else "",
+                "owner": doc_meta.owner if doc_meta else "fixture",
+                "acl": list(doc_meta.acl) if doc_meta else ["fixture"],
+                "checksum": checksum,
+            }
+        )
 
     return chunks
 
@@ -172,19 +171,21 @@ def parse_source(
             continue
         chunks = parse_file(local_path, doc_meta=doc_meta)
         pages = sorted({p for ch in chunks for p in ch["pages"]})
-        parsed_docs.append({
-            "source_id": doc_meta.source_id,
-            "drive_file_id": doc_meta.drive_file_id,
-            "source_type": doc_meta.source_type,
-            "path": doc_meta.path,
-            "mime": doc_meta.mime,
-            "owner": doc_meta.owner,
-            "acl": list(doc_meta.acl),
-            "revision": doc_meta.revision,
-            "pages": pages,
-            "checksum": checksum,
-            "chunk_count": len(chunks),
-        })
+        parsed_docs.append(
+            {
+                "source_id": doc_meta.source_id,
+                "drive_file_id": doc_meta.drive_file_id,
+                "source_type": doc_meta.source_type,
+                "path": doc_meta.path,
+                "mime": doc_meta.mime,
+                "owner": doc_meta.owner,
+                "acl": list(doc_meta.acl),
+                "revision": doc_meta.revision,
+                "pages": pages,
+                "checksum": checksum,
+                "chunk_count": len(chunks),
+            }
+        )
         all_chunks.extend(chunks)
 
     return {

@@ -2,8 +2,8 @@ import os
 
 import pandas as pd
 import psycopg
-from psycopg.rows import dict_row
 import streamlit as st
+from psycopg.rows import dict_row
 
 st.set_page_config(page_title="Company Brain Ops", layout="wide")
 

@@ -1,8 +1,8 @@
 import json
-from pathlib import Path
 import re
 import time
 import uuid
+from pathlib import Path
 
 from app.db import insert_query_log
 from app.llm_client import LLMClient
@@ -14,12 +14,12 @@ SYSTEM_PROMPT = (
     "Answer the user's question using ONLY the numbered context chunks provided below. "
     "Do not use outside knowledge, assumptions, or unstated facts. "
     "If the provided context does not contain enough information to answer the question, "
-    "you MUST refuse by setting \"refused\" to true, setting \"cited_sources\" to [], "
-    "and setting \"answer\" to \"I do not know based on the available company documents.\". "
+    'you MUST refuse by setting "refused" to true, setting "cited_sources" to [], '
+    'and setting "answer" to "I do not know based on the available company documents.". '
     "When answering, cite source numbers inline like [1], [2] and list all used source numbers "
-    "in \"cited_sources\". "
+    'in "cited_sources". '
     "Respond strictly as valid JSON with keys: "
-    "\"answer\" (string), \"cited_sources\" (array of integers), \"refused\" (boolean)."
+    '"answer" (string), "cited_sources" (array of integers), "refused" (boolean).'
 )
 
 _CITE_PATTERN = re.compile(r"\[(\d+)\]")
@@ -77,9 +77,7 @@ def _parse_llm_payload(raw_text: str) -> dict:
                             cited_nums.append(int(item))
                         except (TypeError, ValueError):
                             continue
-                refused = bool(data.get("refused", False)) or _is_refusal_text(
-                    data["answer"]
-                )
+                refused = bool(data.get("refused", False)) or _is_refusal_text(data["answer"])
                 return {
                     "answer": data["answer"].strip(),
                     "cited_sources": cited_nums,
@@ -186,8 +184,7 @@ def _emit_query_log(log_entry: dict) -> None:
         "retrieved_chunk_ids": list(log_entry.get("retrieved_chunk_ids") or []),
         "citation_count": int(log_entry.get("citation_count") or 0),
         "missing_citation": bool(
-            (not log_entry.get("refused"))
-            and int(log_entry.get("citation_count") or 0) == 0
+            (not log_entry.get("refused")) and int(log_entry.get("citation_count") or 0) == 0
         ),
         "refused": bool(log_entry.get("refused")),
         "rate_limit_hits": int(log_entry.get("rate_limit_hits") or 0),
@@ -197,7 +194,9 @@ def _emit_query_log(log_entry: dict) -> None:
         insert_query_log(db_entry)
     except Exception as exc:
         print(
-            json.dumps({"event": "query_log_error", "trace_id": log_entry["trace_id"], "error": str(exc)}),
+            json.dumps(
+                {"event": "query_log_error", "trace_id": log_entry["trace_id"], "error": str(exc)}
+            ),
             flush=True,
         )
 
@@ -370,21 +369,25 @@ def answer_question(
     except Exception as exc:
         latency_ms = round((time.perf_counter() - started) * 1000, 1)
         error_code = _extract_error_code(exc)
-        _emit_query_log({
-            "event": "ask",
-            "trace_id": trace_id,
-            "question": cleaned_q,
-            "owner": owner or "default",
-            "latency_ms": latency_ms,
-            "token_count": llm.last_token_count if llm else 0,
-            "provider": llm.last_provider if llm else "",
-            "model": llm.last_model if llm else "",
-            "retrieved_chunk_ids": [ch["chunk_id"] for ch in chunks],
-            "citation_count": 0,
-            "rejected_citations": 0,
-            "mcp_tool_calls": mcp_tool_calls,
-            "rate_limit_hits": (llm.last_rate_limit_hits if llm else (1 if error_code == "429" else 0)),
-            "error_code": error_code,
-            "refused": False,
-        })
+        _emit_query_log(
+            {
+                "event": "ask",
+                "trace_id": trace_id,
+                "question": cleaned_q,
+                "owner": owner or "default",
+                "latency_ms": latency_ms,
+                "token_count": llm.last_token_count if llm else 0,
+                "provider": llm.last_provider if llm else "",
+                "model": llm.last_model if llm else "",
+                "retrieved_chunk_ids": [ch["chunk_id"] for ch in chunks],
+                "citation_count": 0,
+                "rejected_citations": 0,
+                "mcp_tool_calls": mcp_tool_calls,
+                "rate_limit_hits": (
+                    llm.last_rate_limit_hits if llm else (1 if error_code == "429" else 0)
+                ),
+                "error_code": error_code,
+                "refused": False,
+            }
+        )
         raise

@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir streamlit==1.45.1 "psycopg[binary]" pandas
+RUN pip install --no-cache-dir streamlit==1.45.1 "psycopg[binary]==3.3.11" pandas==2.3.3
 
 COPY app.py .
 

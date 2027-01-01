@@ -56,7 +56,7 @@ services:
     volumes:
       - ./app:/app/app
       - ./eval:/app/eval
-      - docling_cache:/root/.cache
+      - docling_cache:/home/appuser/.cache
       - ./corpus:/app/corpus
       - ./uploads:/app/uploads
       - ./credentials:/app/credentials

@@ -1,10 +1,10 @@
 import argparse
 import csv
-from datetime import datetime, timezone
-from pathlib import Path
 import statistics
 import sys
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -35,24 +35,28 @@ def load_questions(csv_path: Path, limit: int | None = None) -> list[dict]:
                 if item.strip()
             ]
             should_refuse = (row.get("should_refuse") or "n").strip().lower() == "y"
-            rows.append({
-                "question": question,
-                "expected_doc_ids": expected_docs,
-                "expected_keywords": expected_keywords,
-                "should_refuse": should_refuse,
-            })
+            rows.append(
+                {
+                    "question": question,
+                    "expected_doc_ids": expected_docs,
+                    "expected_keywords": expected_keywords,
+                    "should_refuse": should_refuse,
+                }
+            )
             if limit and len(rows) >= limit:
                 break
     return rows
 
 
 def _doc_matches(item: dict, expected_ids: list[str]) -> bool:
-    haystack = " ".join([
-        str(item.get("source_id") or ""),
-        str(item.get("doc_id") or ""),
-        str(item.get("doc") or ""),
-        str(item.get("title") or ""),
-    ]).lower()
+    haystack = " ".join(
+        [
+            str(item.get("source_id") or ""),
+            str(item.get("doc_id") or ""),
+            str(item.get("doc") or ""),
+            str(item.get("title") or ""),
+        ]
+    ).lower()
     return any(exp in haystack for exp in expected_ids)
 
 
@@ -143,7 +147,8 @@ def write_markdown_report(summary: dict, report_path: Path) -> None:
         )
 
     failures = [
-        r for r in summary["results"]
+        r
+        for r in summary["results"]
         if (not r["refusal_ok"]) or (r["hit_at_k"] is False) or (r["citation_ok"] is False)
     ]
     lines.extend(["", "## Worst Questions & Root Cause Analysis", ""])
@@ -153,13 +158,15 @@ def write_markdown_report(summary: dict, report_path: Path) -> None:
     else:
         lines.append("- No failed questions in this evaluation run.")
 
-    lines.extend([
-        "",
-        "## One Future Improvement",
-        "",
-        "- Deduplicate identical chunk content across `drive` and `fixture` copies inside `hybrid_search` before selecting top-`k` chunks so duplicate copies of the same document do not occupy multiple slots, improving context diversity and reducing prompt token usage.",
-        "",
-    ])
+    lines.extend(
+        [
+            "",
+            "## One Future Improvement",
+            "",
+            "- Deduplicate identical chunk content across `drive` and `fixture` copies inside `hybrid_search` before selecting top-`k` chunks so duplicate copies of the same document do not occupy multiple slots, improving context diversity and reducing prompt token usage.",
+            "",
+        ]
+    )
     report_path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -232,31 +239,34 @@ def run_eval(
             if not retrieval_only and refusal_ok:
                 refusal_ok_count += 1
 
-        results.append({
-            "index": idx,
-            "question": row["question"],
-            "should_refuse": row["should_refuse"],
-            "hit_at_k": hit_ok,
-            "citation_ok": cite_ok,
-            "refusal_ok": refusal_ok,
-            "latency_ms": elapsed_ms,
-            "token_count": tokens,
-        })
+        results.append(
+            {
+                "index": idx,
+                "question": row["question"],
+                "should_refuse": row["should_refuse"],
+                "hit_at_k": hit_ok,
+                "citation_ok": cite_ok,
+                "refusal_ok": refusal_ok,
+                "latency_ms": elapsed_ms,
+                "token_count": tokens,
+            }
+        )
         if row["should_refuse"]:
             status = "REFUSE_OK" if refusal_ok else "REFUSE_FAIL"
         elif hit_ok and cite_ok and refusal_ok:
             status = "HIT"
         else:
             status = "MISS"
-        print(f"[{idx}/{len(questions)}] {status} ({elapsed_ms} ms, {tokens} tok) {row['question']}", flush=True)
+        print(
+            f"[{idx}/{len(questions)}] {status} ({elapsed_ms} ms, {tokens} tok) {row['question']}",
+            flush=True,
+        )
 
     permission_leaks = _check_permission_leaks()
     hit_rate = (hit_at_k_count / answerable_total * 100) if answerable_total else 0.0
     cite_rate = (citation_ok_count / answerable_total * 100) if answerable_total else 0.0
     refusal_rate = (
-        (refusal_ok_count / len(questions) * 100)
-        if (not retrieval_only and questions)
-        else 0.0
+        (refusal_ok_count / len(questions) * 100) if (not retrieval_only and questions) else 0.0
     )
     p50_ms = statistics.median(latencies_ms) if latencies_ms else 0.0
     mean_tokens = statistics.mean(token_counts) if token_counts else 0.0
@@ -276,9 +286,13 @@ def run_eval(
     }
     print("\n=== Eval Summary ===")
     print(f"hit@{k}: {summary['hit_at_k_pct']}% ({hit_at_k_count}/{answerable_total})")
-    print(f"citation_accuracy: {summary['citation_accuracy_pct']}% ({citation_ok_count}/{answerable_total})")
+    print(
+        f"citation_accuracy: {summary['citation_accuracy_pct']}% ({citation_ok_count}/{answerable_total})"
+    )
     if not retrieval_only:
-        print(f"refusal_correctness: {summary['refusal_correctness_pct']}% ({refusal_ok_count}/{len(questions)})")
+        print(
+            f"refusal_correctness: {summary['refusal_correctness_pct']}% ({refusal_ok_count}/{len(questions)})"
+        )
     print(f"permission_leaks: {summary['permission_leaks']}")
     print(f"p50_latency_ms: {summary['p50_latency_ms']}")
     print(f"mean_tokens: {summary['mean_tokens']}")

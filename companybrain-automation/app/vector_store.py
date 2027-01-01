@@ -1,7 +1,7 @@
 import hashlib
 import os
-from pathlib import Path
 import uuid
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_core.documents import Document
@@ -41,7 +41,9 @@ def get_qdrant_url() -> str:
 
 
 def get_collection_name() -> str:
-    return os.getenv("QDRANT_COLLECTION", DEFAULT_COLLECTION_NAME).strip() or DEFAULT_COLLECTION_NAME
+    return (
+        os.getenv("QDRANT_COLLECTION", DEFAULT_COLLECTION_NAME).strip() or DEFAULT_COLLECTION_NAME
+    )
 
 
 def get_qdrant_client() -> QdrantClient:
@@ -49,9 +51,7 @@ def get_qdrant_client() -> QdrantClient:
 
 
 def has_embedding_api_key() -> bool:
-    return bool(
-        (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
-    )
+    return bool((os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip())
 
 
 def qdrant_point_count() -> int:
@@ -246,15 +246,11 @@ def _build_qdrant_filter(
             )
         must_conditions.append(Filter(should=should_conditions))
     if mime:
-        must_conditions.append(
-            FieldCondition(key="metadata.mime", match=MatchValue(value=mime))
-        )
+        must_conditions.append(FieldCondition(key="metadata.mime", match=MatchValue(value=mime)))
     if folder:
         prefix = folder.strip("/")
         if prefix:
-            must_conditions.append(
-                FieldCondition(key="metadata.doc", match=MatchText(text=prefix))
-            )
+            must_conditions.append(FieldCondition(key="metadata.doc", match=MatchText(text=prefix)))
 
     if not must_conditions:
         return None
@@ -324,19 +320,21 @@ def vector_search(
         doc_path = meta.get("doc", "")
         if folder_prefix and not doc_path.startswith(folder_prefix):
             continue
-        results.append({
-            "chunk_id": meta.get("chunk_id", ""),
-            "source_id": meta.get("source_id", ""),
-            "doc": doc_path,
-            "page": meta.get("page", 1),
-            "pages": list(meta.get("pages") or [1]),
-            "headings": list(meta.get("headings") or []),
-            "snippet": doc.page_content,
-            "mime": meta.get("mime", ""),
-            "owner": meta.get("owner", "default"),
-            "source_type": meta.get("source_type", "fixture"),
-            "score": float(score),
-        })
+        results.append(
+            {
+                "chunk_id": meta.get("chunk_id", ""),
+                "source_id": meta.get("source_id", ""),
+                "doc": doc_path,
+                "page": meta.get("page", 1),
+                "pages": list(meta.get("pages") or [1]),
+                "headings": list(meta.get("headings") or []),
+                "snippet": doc.page_content,
+                "mime": meta.get("mime", ""),
+                "owner": meta.get("owner", "default"),
+                "source_type": meta.get("source_type", "fixture"),
+                "score": float(score),
+            }
+        )
         if len(results) >= limit:
             break
 

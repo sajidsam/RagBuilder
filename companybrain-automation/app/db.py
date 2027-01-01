@@ -1,8 +1,8 @@
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
 import psycopg
+from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
@@ -252,10 +252,7 @@ def is_document_accessible(
         )
     else:
         sql = (
-            "SELECT 1 FROM documents"
-            " WHERE source_id = %s"
-            " AND (owner = %s OR %s = ANY(acl))"
-            " LIMIT 1"
+            "SELECT 1 FROM documents WHERE source_id = %s AND (owner = %s OR %s = ANY(acl)) LIMIT 1"
         )
     with get_connection() as conn:
         return conn.execute(sql, (source_id, owner, owner)).fetchone() is not None
@@ -495,7 +492,11 @@ def upsert_google_user(
 
     existing_email = get_user_by_email(email)
     if existing_email:
-        new_provider = "both" if existing_email["auth_provider"] == "local" else existing_email["auth_provider"]
+        new_provider = (
+            "both"
+            if existing_email["auth_provider"] == "local"
+            else existing_email["auth_provider"]
+        )
         sql = (
             "UPDATE users SET google_sub = %s, auth_provider = %s,"
             " name = CASE WHEN name = '' THEN %s ELSE name END, updated_at = NOW()"

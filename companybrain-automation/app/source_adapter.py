@@ -1,12 +1,13 @@
-from abc import ABC, abstractmethod
-from dataclasses import dataclass
 import io
 import json
 import mimetypes
 import os
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from dotenv import load_dotenv
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
@@ -14,7 +15,6 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow, InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
-import httpx
 
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
@@ -134,9 +134,7 @@ def build_oauth_client_config() -> dict | None:
         or ""
     ).strip()
     client_secret = (
-        os.getenv("GOOGLE_DRIVE_CLIENT_SECRET")
-        or os.getenv("GOOGLE_CLIENT_SECRET")
-        or ""
+        os.getenv("GOOGLE_DRIVE_CLIENT_SECRET") or os.getenv("GOOGLE_CLIENT_SECRET") or ""
     ).strip()
     if not client_id or not client_secret:
         return None
@@ -436,10 +434,7 @@ class GoogleDriveAdapter(SourceAdapter):
         owners = item.get("owners") or []
         doc_owner = owners[0].get("emailAddress", self.owner) if owners else self.owner
         revision = str(
-            item.get("headRevisionId")
-            or item.get("version")
-            or item.get("modifiedTime")
-            or "1"
+            item.get("headRevisionId") or item.get("version") or item.get("modifiedTime") or "1"
         )
         return SourceDocument(
             source_id=f"drive:{file_id}",
@@ -533,11 +528,7 @@ class GoogleDriveAdapter(SourceAdapter):
     ) -> tuple[list[SourceDocument], list[str], str | None]:
         service = self._get_service()
         if cursor is None:
-            token_resp = (
-                service.changes()
-                .getStartPageToken(supportsAllDrives=True)
-                .execute()
-            )
+            token_resp = service.changes().getStartPageToken(supportsAllDrives=True).execute()
             return self.list_files(), [], token_resp.get("startPageToken")
 
         folder_prefixes: dict[str, str] = {}

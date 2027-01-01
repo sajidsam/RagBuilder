@@ -2,11 +2,16 @@ from app.db import keyword_search
 from app.vector_store import vector_search
 
 
+def _normalize_snippet(text: str) -> str:
+    return " ".join((text or "").split()).lower()
+
+
 def reciprocal_rank_fusion(
     vector_results: list[dict],
     keyword_results: list[dict],
     k: int = 60,
     limit: int = 10,
+    dedup_content: bool = True,
 ) -> list[dict]:
     fused_scores: dict[str, float] = {}
     items_by_id: dict[str, dict] = {}
@@ -39,14 +44,25 @@ def reciprocal_rank_fusion(
         items_by_id.values(),
         key=lambda x: fused_scores[x["chunk_id"]],
         reverse=True,
-    )[:limit]
+    )
 
     results: list[dict] = []
+    seen_text: set[str] = set()
     for item in ranked:
-        results.append({
-            **item,
-            "score": round(fused_scores[item["chunk_id"]], 6),
-        })
+        if dedup_content:
+            key = _normalize_snippet(item.get("snippet", ""))
+            if key and key in seen_text:
+                continue
+            if key:
+                seen_text.add(key)
+        results.append(
+            {
+                **item,
+                "score": round(fused_scores[item["chunk_id"]], 6),
+            }
+        )
+        if len(results) >= limit:
+            break
     return results
 
 

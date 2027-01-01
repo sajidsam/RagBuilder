@@ -2,8 +2,8 @@ import argparse
 import hashlib
 import mimetypes
 import os
-from pathlib import Path
 import threading
+from pathlib import Path
 
 from app.db import (
     count_documents,
@@ -54,11 +54,7 @@ def ingest_from_source(
     adapter = get_source_adapter(source=source, folder_id=folder_id, owner=owner)
     key = _sync_key(adapter.source_type, getattr(adapter, "folder_id", None))
 
-    cursor = (
-        get_sync_cursor(key)
-        if use_saved_cursor and adapter.source_type == "drive"
-        else None
-    )
+    cursor = get_sync_cursor(key) if use_saved_cursor and adapter.source_type == "drive" else None
     existing = get_existing_checksums(source_type=adapter.source_type)
 
     result = parse_source(
@@ -232,9 +228,7 @@ def ingest_uploaded_file(
         "pages": sorted({p for ch in chunks for p in ch["pages"]}),
         "checksum": checksum,
     }
-    vectors_written = (
-        index_chunks_to_qdrant(chunks) if has_embedding_api_key() and chunks else 0
-    )
+    vectors_written = index_chunks_to_qdrant(chunks) if has_embedding_api_key() and chunks else 0
     upsert_document_and_chunks(doc_info, chunks)
 
     return {
