@@ -389,7 +389,9 @@ code {
 .app {
   display: grid;
   grid-template-columns: 236px 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .side {
@@ -473,9 +475,14 @@ code {
 }
 
 .main {
-  padding: 26px 34px 46px;
-  max-width: 1180px;
+  padding: 26px 0 0;
   width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .topbar {
@@ -483,7 +490,71 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: 0 0 22px;
+  margin: 0 0 18px;
+  padding: 0 34px;
+  max-width: 1180px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 34px 26px;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-inner {
+  max-width: 1112px;
+  width: 100%;
+}
+
+.docs-page {
+  max-width: 1112px;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.docs-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.docs-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.docs-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fafbfc;
+}
+
+.docs-search-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.docs-search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .topbar h1 {
@@ -529,24 +600,15 @@ code {
   padding: 18px 20px;
 }
 
-.app-ask {
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
-}
-
 .main-ask {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding-bottom: 20px;
-  overflow: hidden;
+  padding: 26px 34px 20px;
+  max-width: 1180px;
+  width: 100%;
 }
 
 .main-ask .topbar {
-  flex-shrink: 0;
   margin-bottom: 16px;
+  padding: 0;
 }
 
 /* ask view */
@@ -1269,6 +1331,9 @@ tbody tr:hover {
 
   .app {
     grid-template-columns: 1fr;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
   }
 
   .side {
@@ -1288,19 +1353,36 @@ tbody tr:hover {
 
   .main {
     padding: 18px;
+    height: auto;
+    overflow: visible;
+  }
+
+  .topbar {
+    padding: 0;
+    margin-bottom: 16px;
+  }
+
+  .page-scroll {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .docs-card,
+  .docs-search-pane {
+    overflow: visible;
+  }
+
+  .docs-table-wrap,
+  .docs-search-results {
+    overflow-y: visible;
   }
 
   .ask-grid {
     grid-template-columns: 1fr;
   }
 
-  .app-ask {
-    height: auto;
-    min-height: 100vh;
-    overflow: visible;
-  }
-
   .main-ask {
+    padding: 18px;
     height: auto;
     overflow: visible;
   }

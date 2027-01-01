@@ -42,7 +42,7 @@ export default function OpsPage() {
   const providers = summary?.providers || []
 
   return (
-    <>
+    <div className="page-inner">
       {error && <div className="banner-err">{error}</div>}
 
       <div className="kpis">
@@ -151,6 +151,6 @@ export default function OpsPage() {
           </table>
         </div>
       </div>
-    </>
+    </div>
   )
 }

@@ -48,10 +48,10 @@ From `companybrain-automation/`:
 docker compose up -d --build
 ```
 
-Services started by Compose:
+Services started by Compose (all `env_file` entries are optional so a clean clone boots without `.env`):
 
 - **Frontend (`frontend`)**: `http://localhost:3000`
-- **FastAPI (`api`)**: `http://localhost:8000` (health check: `GET /health` -> `{"status":"ok"}`)
+- **FastAPI (`api`)**: `http://localhost:8000` (multi-stage non-root `appuser`, health check: `GET /health` -> `{"status":"ok"}`)
 - **Streamlit Ops Dashboard (`dashboard`)**: `http://localhost:8501` (reads PostgreSQL `query_logs`)
 - **PostgreSQL 18 (`postgres`)**: `localhost:5432` (`documents`, `chunks` with `tsvector` FTS, `sync_state`, `embedding_cache`, `users`, `sessions`, `query_logs`)
 - **Qdrant (`qdrant`)**: `http://localhost:6333` (vector store for Gemini `models/gemini-embedding-001` embeddings)
@@ -123,7 +123,6 @@ docker compose down
 | `GET` | `/seed/status` | Background auto-seed status |
 | `GET` | `/mcp/status` | MCP server configuration status |
 | `GET` | `/providers` | Active/fallback LLM provider config status (no keys exposed) |
-| `GET` | `/ops/summary` | Live PostgreSQL `query_logs` metrics and last 50 questions |
 | `POST` | `/auth/signup` | Create user account and issue session |
 | `POST` | `/auth/login` | Sign in with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear cookie |
@@ -144,3 +143,5 @@ docker compose down
 | `GET` | `/search` | Hybrid search (Qdrant vector + Postgres FTS merged with RRF) |
 | `GET` | `/search/keyword` | PostgreSQL full-text search (`plainto_tsquery` + `ts_rank_cd`) |
 | `POST` / `GET` | `/ask` | Grounded RAG Q&A with verified citations and refusal |
+| `GET` | `/documents/file` | Serve original fixture/upload inline or redirect to Google Drive (ACL-checked) |
+| `GET` | `/ops/summary` | Live PostgreSQL `query_logs` metrics and last 50 questions |

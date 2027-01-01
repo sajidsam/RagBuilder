@@ -84,7 +84,8 @@ export default function UploadPage({ onNotify }) {
   }
 
   return (
-    <div className="card pad">
+    <div className="page-inner">
+      <div className="card pad">
       <div
         className={`drop${dragging ? ' drag' : ''}`}
         onDragOver={(e) => {
@@ -144,6 +145,7 @@ export default function UploadPage({ onNotify }) {
             </div>
           </div>
         ))}
+      </div>
       </div>
     </div>
   )

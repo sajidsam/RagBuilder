@@ -129,12 +129,27 @@ export default function DocumentsPage({ onNotify }) {
         }
       }
       const res = await triggerIngest({ source })
-      onNotify?.(
-        `Sync (${res.source_type}): ${res.indexed_documents} indexed, ${res.skipped_documents} skipped`,
-      )
+      if (res.indexed_documents === 0 && res.skipped_documents > 0) {
+        onNotify?.(
+          `Sync (${res.source_type}): up to date (${res.skipped_documents} unchanged)`,
+        )
+      } else {
+        onNotify?.(
+          `Sync (${res.source_type}): ${res.indexed_documents} indexed, ${res.skipped_documents} skipped`,
+        )
+      }
       await loadDocuments()
     } catch (err) {
-      onNotify?.(err.message || 'Sync failed')
+      const msg = err.message || 'Sync failed'
+      if (
+        source === 'drive' &&
+        /expired|not authorized|invalid_grant/i.test(msg)
+      ) {
+        onNotify?.('Google Drive session expired — redirecting to re-authorize...')
+        window.open(getGoogleLoginUrl(), '_blank', 'noopener,noreferrer')
+        return
+      }
+      onNotify?.(msg)
     } finally {
       setSyncingSource('')
     }
@@ -183,8 +198,8 @@ export default function DocumentsPage({ onNotify }) {
   const totalChunks = docs.reduce((sum, d) => sum + Number(d.chunk_count || 0), 0)
 
   return (
-    <>
-      <div className="card pad">
+    <div className="docs-page">
+      <div className="card pad docs-card">
         <div className="toolbar">
           <div className="pill-row">
             <button
@@ -258,7 +273,7 @@ export default function DocumentsPage({ onNotify }) {
               </div>
             </div>
 
-            <div className="table-wrap">
+            <div className="table-wrap docs-table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -321,7 +336,7 @@ export default function DocumentsPage({ onNotify }) {
             </div>
           </>
         ) : (
-          <div>
+          <div className="docs-search-pane">
             <form className="toolbar" onSubmit={runChunkSearch}>
               <div className="search" style={{ flex: 1 }}>
                 <input
@@ -391,7 +406,7 @@ export default function DocumentsPage({ onNotify }) {
                 <div className="chunk-empty">No matching chunks found.</div>
               )}
 
-            <div className="chunk-list">
+            <div className="chunk-list docs-search-results">
               {searchResults.map((item) => (
                 <article key={item.chunk_id} className="chunk-item">
                   <div className="chunk-meta">
@@ -431,6 +446,6 @@ export default function DocumentsPage({ onNotify }) {
         error={chunksError}
         onClose={() => setSelectedDoc(null)}
       />
-    </>
+    </div>
   )
 }

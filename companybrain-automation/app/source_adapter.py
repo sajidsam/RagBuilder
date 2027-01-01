@@ -9,6 +9,7 @@ from typing import Literal
 
 import httpx
 from dotenv import load_dotenv
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
@@ -380,8 +381,17 @@ class GoogleDriveAdapter(SourceAdapter):
                 scopes=DRIVE_SCOPES,
             )
             if creds.expired and creds.refresh_token:
-                creds.refresh(Request())
-                save_credentials_token(creds, self.token_file)
+                try:
+                    creds.refresh(Request())
+                    save_credentials_token(creds, self.token_file)
+                except (RefreshError, OSError) as exc:
+                    try:
+                        self.token_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise RuntimeError(
+                        "Google Drive session expired. Please re-authorize at http://localhost:8000/auth/google/login"
+                    ) from exc
             if creds.valid:
                 return creds
 

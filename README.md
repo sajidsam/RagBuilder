@@ -62,8 +62,8 @@ End-to-end RAG architecture for **Company Brain**:
 
 ### Web Interface (`companybrain-web/frontend`)
 - **Login / Sign Up (`/login`)** — Glass white modal card supporting Sign In, Create Account toggle, inline error handling, and Google Sign-In.
-- **Grounded Q&A (`/ask`)** — Messenger-style chat wired to live `POST /ask`, starter question chips, loading indicator, refusal badges, clickable citation chips, and a live **"How this answer was made"** sidebar (`vector_count`, `keyword_count`, `chunks_cited/retrieved`, `model`, `latency_ms`).
-- **Live Citation Modal** — Clicking a citation loads real page chunks via `GET /chunks?source_id=...&page=...` and highlights the exact cited chunk (`Cited passage`).
+- **Grounded Q&A (`/ask`)** — Messenger-style chat wired to live `POST /ask` with fixed viewport scrolling (hidden scrollbar inside chat thread), starter question chips, loading indicator, refusal badges, clickable citation chips, and a live **"How this answer was made"** sidebar (`vector_count`, `keyword_count`, `chunks_cited/retrieved`, `model`, `latency_ms`).
+- **Cited Passage Modal & Lazy Original Viewer** — Clicking a citation opens instantly showing the cited passage only (no internal IDs/scores in the footer) with an **`Open original ↗`** button that redirects directly to Google Drive, opens the MCP web URL, or serves fixture/uploaded files inline (`GET /documents/file`, jumping to `#page=N` for PDFs) with zero search latency overhead.
 - **Documents & Hybrid Search (`/documents`)** — Filterable document registry with chunk inspector modal, Drive/local sync actions, and live **Hybrid Search (RRF)** + PostgreSQL keyword search tabs.
 - **Document Upload (`/upload`)** — Drag-and-drop and multi-file upload queue wired to `POST /upload` with per-user checksum deduplication.
 - **Operations (`/ops`) & Streamlit Dashboard (`:8501`)** — Live retrieval metrics, `p50` latency, token usage, missing-citation count, provider API/429 counts, and last 50 questions read from PostgreSQL `query_logs`.
@@ -79,7 +79,6 @@ End-to-end RAG architecture for **Company Brain**:
 | `GET` | `/seed/status` | Background auto-seed status |
 | `GET` | `/mcp/status` | MCP server configuration status (`mcp-server-fetch`) |
 | `GET` | `/providers` | Active/fallback LLM provider config status (no keys exposed) |
-| `GET` | `/ops/summary` | Live PostgreSQL `query_logs` metrics and last 50 questions (protected) |
 | `POST` | `/auth/signup` | Create user account (hashed password) and issue session |
 | `POST` | `/auth/login` | Authenticate with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear `cb_session` cookie |
@@ -100,6 +99,23 @@ End-to-end RAG architecture for **Company Brain**:
 | `GET` | `/search` | Hybrid search (Qdrant vector + PostgreSQL FTS merged with RRF) |
 | `GET` | `/search/keyword` | PostgreSQL full-text search (`plainto_tsquery` + `ts_rank_cd`) |
 | `POST` / `GET` | `/ask` | Grounded RAG Q&A with verified citations and `"I do not know"` refusal |
+| `GET` | `/documents/file` | Serve original fixture/upload inline or redirect to Google Drive (ACL-checked) |
+| `GET` | `/ops/summary` | Live PostgreSQL `query_logs` metrics and last 50 questions |
+
+---
+
+## Evaluation Results
+
+Live 20-question full `/ask` run from [`docs/eval-report.md`](./docs/eval-report.md) (`17` answerable + `3` unanswerable, `gemini-3.5-flash-lite`, RRF deduplication enabled):
+
+| Metric | Value | Target | Status |
+| --- | --- | --- | --- |
+| `hit@5` | `94.1%` (`16/17`) | `>= 70%` | PASS |
+| Citation accuracy | `94.1%` (`16/17`) | `>= 80%` | PASS |
+| Refusal correctness | `95.0%` (`19/20`) | `>= 80%` | PASS |
+| Permission leaks | `0` | `0` | PASS |
+| `p50` latency | `2166.4 ms` | Report value | Reported |
+| Mean tokens / question | `1356.8` | Report value | Reported |
 
 ---
 
@@ -127,11 +143,11 @@ End-to-end RAG architecture for **Company Brain**:
 ## Tech Stack
 
 - **Frontend:** React 19, Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), Oxlint, Nginx
-- **Backend / RAG API:** Python 3.12, FastAPI, Uvicorn, Pydantic, LangChain, `langchain-google-genai` (Gemini `gemini-3.5-flash-lite` + `models/gemini-embedding-001`), `langchain-qdrant`, Docling (`HybridChunker`, `RapidOCR`), `psycopg`, `httpx`, `google-api-python-client`
+- **Backend / RAG API:** Python 3.12, FastAPI, Uvicorn, Pydantic, LangChain (`langchain[mcp]`), `langchain-google-genai` (Gemini `gemini-3.5-flash-lite` + `models/gemini-embedding-001`), Groq (`openai/gpt-oss-20b`), OpenRouter (`nvidia/nemotron-3.5-lightning:free`), `langchain-qdrant`, Docling (`HybridChunker`, `RapidOCR`), `psycopg`, `httpx`, `google-api-python-client`, `mcp-server-fetch`
 - **Data Stores:** PostgreSQL 18 (`postgres:18-alpine`), Qdrant (`qdrant/qdrant:v1.20.3`)
-- **Containerization:** Docker, Docker Compose
+- **Containerization:** Docker (multi-stage non-root `api` as `appuser`, pinned `requirements.txt`), Docker Compose (`postgres`, `qdrant`, `api`, `frontend`, `dashboard`)
 - **Observability & Evaluation:** Structured JSON logs + PostgreSQL `query_logs`, Streamlit (`http://localhost:8501`), `eval/questions.csv` + `eval/run_eval.py`, [`docs/eval-report.md`](./docs/eval-report.md), [`docs/architecture.md`](./docs/architecture.md)
-- **Code Quality & Tooling:** `Makefile` (`up`, `seed`, `eval`, `eval-fast`, `lint`, `logs`, `down`, `reset`), `ruff` config (`pyproject.toml`), `oxlint` (`.oxlintrc.json`)
+- **Code Quality & Tooling:** `Makefile` (`up`, `seed`, `eval`, `eval-fast`, `lint`, `logs`, `down`, `reset`), `ruff` (`pyproject.toml`, passing), `oxlint` (`.oxlintrc.json`, passing)
 
 ---
 
@@ -169,13 +185,13 @@ RagBuilder/
 │   │   ├── auth.py                  # scrypt password hashing, session tokens, auth dependency
 │   │   ├── db.py                    # PostgreSQL schema, ACL queries, FTS, users/sessions, cache
 │   │   ├── ingest.py                # Fixture/Drive/upload ingestion, auto-seed, stale cleanup
-│   │   ├── llm_client.py            # Gemini chat & embeddings wrapper with 429 retry backoff
-│   │   ├── main.py                  # FastAPI routes (auth, docs, chunks, upload, search, ask)
+│   │   ├── llm_client.py            # Multi-provider client (Gemini, Groq, OpenRouter + fallback)
+│   │   ├── main.py                  # FastAPI routes (auth, docs, file, chunks, upload, search, ask, ops)
 │   │   ├── mcp_client.py            # MCPAdapter client for mcp-server-fetch + tool call logs
 │   │   ├── parser.py                # Docling conversion, HybridChunker, checksums
 │   │   ├── qa.py                    # Grounded /ask pipeline with citation verification & refusal
-│   │   ├── retriever.py             # Hybrid search + Reciprocal Rank Fusion (RRF)
-│   │   ├── smoke.py                 # Gemini chat & embedding smoke test
+│   │   ├── retriever.py             # Hybrid search + RRF + duplicate-chunk deduplication
+│   │   ├── smoke.py                 # Active LLM provider & embedding smoke test
 │   │   ├── source_adapter.py        # LocalFolderAdapter, GoogleDriveAdapter, Google OAuth
 │   │   └── vector_store.py          # QdrantVectorStore, cached embeddings, ACL filters
 │   ├── corpus/                      # 21 synthetic company documents (PDF, DOCX, XLSX, PPTX, OCR)

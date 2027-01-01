@@ -13,7 +13,7 @@ export default function AppShell({
   const isAsk = activeView === 'ask'
 
   return (
-    <div className={`app${isAsk ? ' app-ask' : ''}`}>
+    <div className="app">
       <Sidebar
         activeView={activeView}
         onNavigate={onNavigate}
@@ -23,7 +23,7 @@ export default function AppShell({
 
       <main className={`main${isAsk ? ' main-ask' : ''}`}>
         <Topbar title={header.title} subtitle={header.subtitle} />
-        {children}
+        {isAsk ? children : <div className="page-scroll">{children}</div>}
       </main>
     </div>
   )
