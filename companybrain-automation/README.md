@@ -52,7 +52,8 @@ Services started by Compose:
 
 - **Frontend (`frontend`)**: `http://localhost:3000`
 - **FastAPI (`api`)**: `http://localhost:8000` (health check: `GET /health` -> `{"status":"ok"}`)
-- **PostgreSQL 18 (`postgres`)**: `localhost:5432` (`documents`, `chunks` with `tsvector` FTS, `sync_state`, `embedding_cache`, `users`, `sessions`)
+- **Streamlit Ops Dashboard (`dashboard`)**: `http://localhost:8501` (reads PostgreSQL `query_logs`)
+- **PostgreSQL 18 (`postgres`)**: `localhost:5432` (`documents`, `chunks` with `tsvector` FTS, `sync_state`, `embedding_cache`, `users`, `sessions`, `query_logs`)
 - **Qdrant (`qdrant`)**: `http://localhost:6333` (vector store for Gemini `models/gemini-embedding-001` embeddings)
 
 On startup, FastAPI initializes the database schema and runs background auto-seeding from `./corpus` when `documents` is empty (or syncs vectors if chunks exist without Qdrant points).
@@ -103,6 +104,12 @@ docker compose exec api python -m app.ingest --source drive
 # Index existing PostgreSQL chunks into Qdrant
 docker compose exec api python -m app.ingest --vectors-only
 
+# Run full 20-question evaluation and write docs/eval-report.md
+make eval
+
+# Run fast retrieval-only hit@5 evaluation
+make eval-fast
+
 # Stop all containers
 docker compose down
 ```
@@ -116,6 +123,7 @@ docker compose down
 | `GET` | `/seed/status` | Background auto-seed status |
 | `GET` | `/mcp/status` | MCP server configuration status |
 | `GET` | `/providers` | Active/fallback LLM provider config status (no keys exposed) |
+| `GET` | `/ops/summary` | Live PostgreSQL `query_logs` metrics and last 50 questions |
 | `POST` | `/auth/signup` | Create user account and issue session |
 | `POST` | `/auth/login` | Sign in with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear cookie |

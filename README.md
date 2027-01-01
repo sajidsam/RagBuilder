@@ -66,7 +66,7 @@ End-to-end RAG architecture for **Company Brain**:
 - **Live Citation Modal** — Clicking a citation loads real page chunks via `GET /chunks?source_id=...&page=...` and highlights the exact cited chunk (`Cited passage`).
 - **Documents & Hybrid Search (`/documents`)** — Filterable document registry with chunk inspector modal, Drive/local sync actions, and live **Hybrid Search (RRF)** + PostgreSQL keyword search tabs.
 - **Document Upload (`/upload`)** — Drag-and-drop and multi-file upload queue wired to `POST /upload` with per-user checksum deduplication.
-- **Operations (`/ops`)** — Retrieval metrics UI preview (Streamlit ops dashboard and automated eval suite upcoming).
+- **Operations (`/ops`) & Streamlit Dashboard (`:8501`)** — Live retrieval metrics, `p50` latency, token usage, missing-citation count, provider API/429 counts, and last 50 questions read from PostgreSQL `query_logs`.
 
 ---
 
@@ -79,6 +79,7 @@ End-to-end RAG architecture for **Company Brain**:
 | `GET` | `/seed/status` | Background auto-seed status |
 | `GET` | `/mcp/status` | MCP server configuration status (`mcp-server-fetch`) |
 | `GET` | `/providers` | Active/fallback LLM provider config status (no keys exposed) |
+| `GET` | `/ops/summary` | Live PostgreSQL `query_logs` metrics and last 50 questions (protected) |
 | `POST` | `/auth/signup` | Create user account (hashed password) and issue session |
 | `POST` | `/auth/login` | Authenticate with email/password and issue session |
 | `POST` | `/auth/logout` | Revoke session and clear `cb_session` cookie |
@@ -129,7 +130,8 @@ End-to-end RAG architecture for **Company Brain**:
 - **Backend / RAG API:** Python 3.12, FastAPI, Uvicorn, Pydantic, LangChain, `langchain-google-genai` (Gemini `gemini-3.5-flash-lite` + `models/gemini-embedding-001`), `langchain-qdrant`, Docling (`HybridChunker`, `RapidOCR`), `psycopg`, `httpx`, `google-api-python-client`
 - **Data Stores:** PostgreSQL 18 (`postgres:18-alpine`), Qdrant (`qdrant/qdrant:v1.20.3`)
 - **Containerization:** Docker, Docker Compose
-- **Upcoming:** `docs/eval-report.md` + `make eval`, Streamlit Ops Dashboard, `docs/architecture.md`
+- **Observability & Evaluation:** Structured JSON logs + PostgreSQL `query_logs`, Streamlit (`http://localhost:8501`), `eval/questions.csv` + `eval/run_eval.py`, [`docs/eval-report.md`](./docs/eval-report.md), [`docs/architecture.md`](./docs/architecture.md)
+- **Code Quality & Tooling:** `Makefile` (`up`, `seed`, `eval`, `eval-fast`, `lint`, `logs`, `down`, `reset`), `ruff` config (`pyproject.toml`), `oxlint` (`.oxlintrc.json`)
 
 ---
 
@@ -177,16 +179,25 @@ RagBuilder/
 │   │   ├── source_adapter.py        # LocalFolderAdapter, GoogleDriveAdapter, Google OAuth
 │   │   └── vector_store.py          # QdrantVectorStore, cached embeddings, ACL filters
 │   ├── corpus/                      # 21 synthetic company documents (PDF, DOCX, XLSX, PPTX, OCR)
+│   ├── dashboard/                   # 1-page Streamlit ops dashboard (port 8501)
+│   │   ├── app.py
+│   │   └── Dockerfile
 │   ├── eval/
-│   │   └── __init__.py
+│   │   ├── __init__.py
+│   │   ├── questions.csv            # 20 evaluation questions (17 answerable, 3 refuse)
+│   │   └── run_eval.py              # hit@5, citation accuracy, refusal, leaks, report generator
 │   ├── .dockerignore
 │   ├── .env.example
 │   ├── .gitignore
 │   ├── docker-compose.yml
 │   ├── Dockerfile
+│   ├── Makefile
+│   ├── pyproject.toml               # ruff lint/format config
 │   ├── README.md
 │   └── requirements.txt
 └── docs/
+    ├── architecture.md              # System architecture + ADRs
+    ├── eval-report.md               # Live evaluation metrics & failure analysis
     └── images/
         ├── rag/                     # RAG architecture diagram
         └── web/                     # Web interface screenshots
@@ -243,6 +254,7 @@ docker compose up -d --build
 
 - **Web App:** `http://localhost:3000` (create an account on `/login` — fixture corpus loads automatically via background seeding!)
 - **FastAPI:** `http://localhost:8000` (health check: `GET /health` -> `{"status":"ok"}`)
+- **Streamlit Ops Dashboard:** `http://localhost:8501`
 - **Qdrant:** `http://localhost:6333`
 - **PostgreSQL 18:** `localhost:5432`
 
