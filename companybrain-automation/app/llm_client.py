@@ -3,11 +3,12 @@ import random
 import time
 from pathlib import Path
 
-import httpx
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
@@ -17,13 +18,14 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-lightning:free"
 DEFAULT_EMBEDDING_MODEL = "models/gemini-embedding-001"
-
-GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
-OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:
-    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+    if getattr(exc, "status_code", None) == 429:
+        return True
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) == 429:
         return True
     text = str(exc).lower()
     return "429" in text or "resource_exhausted" in text or "rate limit" in text
@@ -58,51 +60,32 @@ def _has_key(provider: str) -> bool:
     return False
 
 
-def _chat_openai_compatible(
-    url: str,
-    api_key: str,
-    model_name: str,
-    prompt: str,
-    system_prompt: str | None = None,
-    timeout: float = 30.0,
-) -> tuple[str, int, int]:
-    messages: list[dict[str, str]] = []
-    if system_prompt:
-        messages.append({"role": "system", "content": system_prompt})
-    messages.append({"role": "user", "content": prompt})
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "model": model_name,
-        "messages": messages,
-    }
-    rate_limit_hits = 0
-
-    def _on_rl() -> None:
-        nonlocal rate_limit_hits
-        rate_limit_hits += 1
-
-    def _call() -> tuple[str, int]:
-        resp = httpx.post(url, headers=headers, json=payload, timeout=timeout)
-        resp.raise_for_status()
-        data = resp.json()
-        choices = data.get("choices") or []
-        if not choices:
-            raise RuntimeError(f"Empty choices returned by {url}")
-        content = (choices[0].get("message") or {}).get("content")
-        text = content if isinstance(content, str) else str(content or "")
-        usage = data.get("usage") or {}
-        tokens = int(
+def _extract_token_count(response) -> int:
+    usage = getattr(response, "usage_metadata", None)
+    if isinstance(usage, dict) and usage:
+        return int(
             usage.get("total_tokens")
-            or (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
+            or (int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
         )
-        return text, tokens
+    resp_meta = getattr(response, "response_metadata", None) or {}
+    token_usage = resp_meta.get("token_usage") if isinstance(resp_meta, dict) else None
+    if isinstance(token_usage, dict):
+        return int(
+            token_usage.get("total_tokens")
+            or (
+                int(token_usage.get("prompt_tokens") or 0)
+                + int(token_usage.get("completion_tokens") or 0)
+            )
+        )
+    return 0
 
-    text, tokens = _retry_with_backoff(_call, on_rate_limit=_on_rl)
-    return text, tokens, rate_limit_hits
+
+def _extract_response_text(response) -> str:
+    if getattr(response, "text", None):
+        return response.text
+    if isinstance(response.content, str):
+        return response.content
+    return str(response.content)
 
 
 def get_provider_status() -> dict:
@@ -137,9 +120,6 @@ class LLMClient:
         self.embedding_model = (
             os.getenv("GEMINI_EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL
         ).strip()
-        self.llm = None
-        self.api_key = ""
-        self.chat_url = ""
 
         if self.provider == "gemini":
             if not _has_key("gemini"):
@@ -153,17 +133,28 @@ class LLMClient:
                 max_retries=2,
             )
         elif self.provider == "groq":
-            self.api_key = (os.getenv("GROQ_API_KEY") or "").strip()
-            if not self.api_key:
+            api_key = (os.getenv("GROQ_API_KEY") or "").strip()
+            if not api_key:
                 raise RuntimeError(f"Missing GROQ_API_KEY. Checked {ENV_PATH}")
             self.model_name = (os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL).strip()
-            self.chat_url = GROQ_CHAT_URL
+            self.llm = ChatGroq(
+                model=self.model_name,
+                api_key=api_key,
+                timeout=30.0,
+                max_retries=0,
+            )
         else:
-            self.api_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
-            if not self.api_key:
+            api_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+            if not api_key:
                 raise RuntimeError(f"Missing OPENROUTER_API_KEY. Checked {ENV_PATH}")
             self.model_name = (os.getenv("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL).strip()
-            self.chat_url = OPENROUTER_CHAT_URL
+            self.llm = ChatOpenAI(
+                model=self.model_name,
+                api_key=api_key,
+                base_url=OPENROUTER_BASE_URL,
+                timeout=30.0,
+                max_retries=0,
+            )
 
         self.embeddings = (
             GoogleGenerativeAIEmbeddings(model=self.embedding_model) if _has_key("gemini") else None
@@ -174,43 +165,21 @@ class LLMClient:
         self.last_rate_limit_hits = 0
 
     def _chat_primary(self, prompt: str, system_prompt: str | None = None) -> tuple[str, int, int]:
-        if self.provider == "gemini":
-            messages = []
-            if system_prompt:
-                messages.append(SystemMessage(content=system_prompt))
-            messages.append(HumanMessage(content=prompt))
-            rate_limit_hits = 0
+        messages = []
+        if system_prompt:
+            messages.append(SystemMessage(content=system_prompt))
+        messages.append(HumanMessage(content=prompt))
+        rate_limit_hits = 0
 
-            def _on_rl() -> None:
-                nonlocal rate_limit_hits
-                rate_limit_hits += 1
+        def _on_rl() -> None:
+            nonlocal rate_limit_hits
+            rate_limit_hits += 1
 
-            response = _retry_with_backoff(
-                lambda: self.llm.invoke(messages),
-                on_rate_limit=_on_rl,
-            )
-            usage = getattr(response, "usage_metadata", None) or {}
-            tokens = (
-                int(
-                    usage.get("total_tokens")
-                    or (int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
-                )
-                if isinstance(usage, dict)
-                else 0
-            )
-            if getattr(response, "text", None):
-                return response.text, tokens, rate_limit_hits
-            if isinstance(response.content, str):
-                return response.content, tokens, rate_limit_hits
-            return str(response.content), tokens, rate_limit_hits
-
-        return _chat_openai_compatible(
-            url=self.chat_url,
-            api_key=self.api_key,
-            model_name=self.model_name,
-            prompt=prompt,
-            system_prompt=system_prompt,
+        response = _retry_with_backoff(
+            lambda: self.llm.invoke(messages),
+            on_rate_limit=_on_rl,
         )
+        return _extract_response_text(response), _extract_token_count(response), rate_limit_hits
 
     def chat(self, prompt: str, system_prompt: str | None = None) -> str:
         try:
